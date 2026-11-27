@@ -1,0 +1,435 @@
+import React, { useState, useEffect } from 'react';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
+import {
+  Shield,
+  GraduationCap,
+  UserCheck,
+  Eye,
+  EyeOff,
+  ArrowRight,
+  Cpu,
+  Lock,
+  Sparkles,
+  KeyRound,
+  CheckCircle,
+  AlertCircle,
+  Home
+} from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { NeonGridBackground } from '../components/common/NeonGridBackground';
+import { ThemeToggle } from '../components/common/ThemeToggle';
+
+export const LoginPage = () => {
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const { login } = useApp();
+
+  const initialRole = searchParams.get('role');
+  const [selectedRole, setSelectedRole] = useState(
+    initialRole === 'admin' || initialRole === 'teacher' || initialRole === 'student'
+      ? initialRole
+      : 'student'
+  );
+
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [isShaking, setIsShaking] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+
+  // Update selected role if URL search parameter changes
+  useEffect(() => {
+    const r = searchParams.get('role');
+    if (r === 'admin' || r === 'teacher' || r === 'student') {
+      setSelectedRole(r);
+    }
+  }, [searchParams]);
+
+  // Configurations for each role
+  const roleConfigs = {
+    admin: {
+      title: 'Administrator Portal',
+      subtitle: 'Institutional Governance & Academic Audit Oversight',
+      inputLabel: 'Admin Username / Email',
+      placeholder: 'admin@college.edu or ADM-01',
+      defaultId: 'admin@college.edu',
+      defaultPass: 'admin2026',
+      accentColor: '#00FF9D',
+      borderColor: 'border-[#00FF9D]/50 focus:border-[#00FF9D]',
+      glowClass: 'shadow-neon-emerald',
+      glassHover: 'hover:border-[#00FF9D]/60',
+      activeTabClass: 'bg-[#00FF9D] text-[#050814] shadow-neon-emerald',
+      icon: Shield
+    },
+    teacher: {
+      title: 'Faculty Instructor Portal',
+      subtitle: 'Student Profile Management, Attendance & CIE Marks',
+      inputLabel: 'Faculty ID / Official Email',
+      placeholder: 'FAC-ISE-101 or faculty01@college.edu',
+      defaultId: 'FAC-ISE-101',
+      defaultPass: 'faculty2026',
+      accentColor: '#B026FF',
+      borderColor: 'border-[#B026FF]/50 focus:border-[#B026FF]',
+      glowClass: 'shadow-neon-purple',
+      glassHover: 'hover:border-[#B026FF]/60',
+      activeTabClass: 'bg-[#B026FF] text-white shadow-neon-purple',
+      icon: GraduationCap
+    },
+    student: {
+      title: 'Student Academic Portal',
+      subtitle: 'Continuous Attendance Tracking & Performance Dossier',
+      inputLabel: 'Student USN / Roll Number',
+      placeholder: '1MS21IS001 or student01@college.edu',
+      defaultId: '1MS21IS001',
+      defaultPass: 'student2026',
+      accentColor: '#00F0FF',
+      borderColor: 'border-[#00F0FF]/50 focus:border-[#00F0FF]',
+      glowClass: 'shadow-neon-cyan',
+      glassHover: 'hover:border-[#00F0FF]/60',
+      activeTabClass: 'bg-[#00F0FF] text-[#050814] shadow-neon-cyan',
+      icon: UserCheck
+    }
+  };
+
+  const currentConfig = roleConfigs[selectedRole];
+  const CurrentIcon = currentConfig.icon;
+
+  // Auto-fill demo credentials
+  const handleAutoFill = (roleKey) => {
+    setSelectedRole(roleKey);
+    const target = roleConfigs[roleKey];
+    setIdentifier(target.defaultId);
+    setPassword(target.defaultPass);
+    setErrorMessage('');
+  };
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!identifier.trim() || !password.trim()) {
+      setIsShaking(true);
+      setErrorMessage('Please fill in both your identifier and password.');
+      setTimeout(() => setIsShaking(false), 600);
+      return;
+    }
+
+    setIsLoading(true);
+    setErrorMessage('');
+
+    setTimeout(() => {
+      login(selectedRole, identifier);
+      setIsLoading(false);
+      navigate('/dashboard');
+    }, 600);
+  };
+
+  return (
+    <NeonGridBackground intensity="high">
+      <div className="min-h-screen flex items-center justify-center p-4 sm:p-6 lg:p-8">
+        
+        {/* Main Split-Screen Container */}
+        <div className="w-full max-w-5xl rounded-3xl bg-[#0B1026]/90 backdrop-blur-2xl border border-[#1A234A] shadow-[0_0_50px_rgba(0,0,0,0.9)] overflow-hidden grid grid-cols-1 lg:grid-cols-12 transition-all">
+          
+          {/* Left Column: Cyber Hologram Info (Hidden on Mobile) */}
+          <div className="hidden lg:flex lg:col-span-5 relative p-10 flex-col justify-between bg-gradient-to-br from-[#0B1026] via-[#111836] to-[#050814] border-r border-[#1A234A] overflow-hidden">
+            
+            {/* Ambient background orbs */}
+            <div
+              className="absolute top-1/4 -left-1/4 w-72 h-72 rounded-full blur-3xl opacity-20 pointer-events-none transition-all duration-700"
+              style={{ backgroundColor: currentConfig.accentColor }}
+            />
+
+            {/* Top Brand Link */}
+            <div>
+              <Link to="/" className="flex items-center gap-3 group">
+                <div className="w-10 h-10 rounded-xl bg-[#050814] border border-[#00F0FF]/40 flex items-center justify-center text-[#00F0FF] shadow-neon-cyan">
+                  <Cpu className="w-5 h-5" />
+                </div>
+                <div>
+                  <span className="font-mono font-black text-white text-base tracking-tight">
+                    SMART<span className="text-[#00F0FF]">TRACK</span>
+                  </span>
+                  <span className="text-[10px] text-slate-400 block font-normal leading-none mt-0.5">
+                    Real-time Academic Intelligence
+                  </span>
+                </div>
+              </Link>
+
+              {/* Dynamic Feature Highlights */}
+              <div className="mt-12 space-y-6">
+                <div>
+                  <div
+                    className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold font-mono border"
+                    style={{
+                      backgroundColor: `${currentConfig.accentColor}15`,
+                      color: currentConfig.accentColor,
+                      borderColor: `${currentConfig.accentColor}40`
+                    }}
+                  >
+                    <CurrentIcon className="w-4 h-4" />
+                    <span>{currentConfig.title}</span>
+                  </div>
+                  <h3 className="text-xl font-black text-white mt-3 leading-snug">
+                    {currentConfig.subtitle}
+                  </h3>
+                </div>
+
+                <div className="space-y-3 text-xs text-slate-300">
+                  <div className="flex items-center gap-2.5">
+                    <CheckCircle className="w-4 h-4 flex-shrink-0" style={{ color: currentConfig.accentColor }} />
+                    <span>Real-time multi-portal synchronized central store</span>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <CheckCircle className="w-4 h-4 flex-shrink-0" style={{ color: currentConfig.accentColor }} />
+                    <span>VTU 75% Statutory Attendance Risk Detection</span>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <CheckCircle className="w-4 h-4 flex-shrink-0" style={{ color: currentConfig.accentColor }} />
+                    <span>Autonomous Continuous Internal Evaluation (CIE) engine</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Bottom Status Ticker */}
+            <div className="pt-8 border-t border-[#1A234A] flex items-center justify-between text-[11px] text-slate-400 font-mono">
+              <div className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-[#00FF9D] animate-ping" />
+                <span>Security Protocol: AES-256</span>
+              </div>
+              <Link to="/" className="text-slate-400 hover:text-white flex items-center gap-1 transition-colors">
+                <Home className="w-3.5 h-3.5" /> Back Home
+              </Link>
+            </div>
+
+          </div>
+
+          {/* Right Column: Interactive Login Form */}
+          <div className="lg:col-span-7 p-6 sm:p-10 flex flex-col justify-center">
+            
+            {/* Mobile Header Brand (Visible on mobile only) */}
+            <div className="lg:hidden flex items-center justify-between mb-6">
+              <Link to="/" className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-[#111836] border border-[#00F0FF]/40 flex items-center justify-center text-[#00F0FF]">
+                  <Cpu className="w-4 h-4" />
+                </div>
+                <span className="font-mono font-bold text-white text-sm">
+                  SMART<span className="text-[#00F0FF]">TRACK</span>
+                </span>
+              </Link>
+              <div className="flex items-center gap-2">
+                <ThemeToggle />
+                <Link to="/" className="text-xs text-slate-400 hover:text-white flex items-center gap-1">
+                  <Home className="w-3.5 h-3.5" /> Home
+                </Link>
+              </div>
+            </div>
+
+            {/* Desktop Top Row with Theme Toggle & Header Titles */}
+            <div className="flex items-start justify-between mb-6">
+              <div className="space-y-1">
+                <h2 className="text-2xl font-black text-white tracking-tight">
+                  Authentication Portal
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Select your institutional role to switch credentials and access tier.
+                </p>
+              </div>
+              <div className="hidden lg:flex items-center gap-2">
+                <ThemeToggle />
+              </div>
+            </div>
+
+            {/* 3-Role Interactive Switcher */}
+            <div className="p-1 rounded-2xl bg-[#050814] border border-[#1A234A] grid grid-cols-3 gap-1 mb-6">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedRole('admin');
+                  setErrorMessage('');
+                }}
+                className={`py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+                  selectedRole === 'admin'
+                    ? roleConfigs.admin.activeTabClass
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Shield className="w-3.5 h-3.5" />
+                <span>Admin</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedRole('teacher');
+                  setErrorMessage('');
+                }}
+                className={`py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+                  selectedRole === 'teacher'
+                    ? roleConfigs.teacher.activeTabClass
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <GraduationCap className="w-3.5 h-3.5" />
+                <span>Teacher</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedRole('student');
+                  setErrorMessage('');
+                }}
+                className={`py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+                  selectedRole === 'student'
+                    ? roleConfigs.student.activeTabClass
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <UserCheck className="w-3.5 h-3.5" />
+                <span>Student</span>
+              </button>
+            </div>
+
+            {/* 1-Click Demo Auto-Fill Quick Pills */}
+            <div className="mb-6 p-3 rounded-xl bg-[#111836]/60 border border-[#1A234A] flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-slate-400 flex items-center gap-1">
+                <Sparkles className="w-3.5 h-3.5 text-[#00F0FF]" /> Instant Demo Fill:
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleAutoFill('admin')}
+                  className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-[#00FF9D]/10 hover:bg-[#00FF9D]/20 text-[#00FF9D] border border-[#00FF9D]/30 transition-colors"
+                >
+                  Demo Admin
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAutoFill('teacher')}
+                  className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-[#B026FF]/10 hover:bg-[#B026FF]/20 text-[#B026FF] border border-[#B026FF]/30 transition-colors"
+                >
+                  Demo Teacher
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAutoFill('student')}
+                  className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-[#00F0FF]/10 hover:bg-[#00F0FF]/20 text-[#00F0FF] border border-[#00F0FF]/30 transition-colors"
+                >
+                  Demo Student
+                </button>
+              </div>
+            </div>
+
+            {/* Error Message with Shake */}
+            {errorMessage && (
+              <div className="mb-4 p-3 rounded-xl bg-[#FF0055]/15 border border-[#FF0055]/40 text-[#FF0055] text-xs font-semibold flex items-center gap-2 animate-shake">
+                <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                <span>{errorMessage}</span>
+              </div>
+            )}
+
+            {/* Form */}
+            <form
+              onSubmit={handleSubmit}
+              className={`space-y-4 ${isShaking ? 'animate-shake' : ''}`}
+            >
+              {/* Dynamic Identifier Input */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-300 flex items-center justify-between">
+                  <span>{currentConfig.inputLabel}</span>
+                  <span className="text-[10px] font-mono" style={{ color: currentConfig.accentColor }}>
+                    Required
+                  </span>
+                </label>
+                <div className="relative">
+                  <input
+                    type="text"
+                    required
+                    value={identifier}
+                    onChange={(e) => setIdentifier(e.target.value)}
+                    placeholder={currentConfig.placeholder}
+                    className={`w-full px-4 py-3 rounded-xl bg-[#111836] border text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none transition-all ${currentConfig.borderColor}`}
+                    style={{
+                      boxShadow: identifier ? `0 0 15px ${currentConfig.accentColor}25` : 'none'
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* Password Input with Show/Hide toggle */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-slate-300">
+                    Access Password / Passkey
+                  </label>
+                  <a
+                    href="#forgot"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setErrorMessage('Demo Mode: Click "Instant Demo Fill" buttons above to login immediately.');
+                    }}
+                    className="text-[10px] text-slate-400 hover:text-white transition-colors"
+                  >
+                    Forgot Password?
+                  </a>
+                </div>
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter password..."
+                    className={`w-full pl-4 pr-11 py-3 rounded-xl bg-[#111836] border text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none transition-all ${currentConfig.borderColor}`}
+                    style={{
+                      boxShadow: password ? `0 0 15px ${currentConfig.accentColor}25` : 'none'
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute right-3 top-3 text-slate-400 hover:text-white p-0.5 transition-colors"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {/* Submit Button */}
+              <button
+                type="submit"
+                disabled={isLoading}
+                className="w-full mt-2 py-3 px-6 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all duration-300 transform hover:-translate-y-0.5 disabled:opacity-50"
+                style={{
+                  backgroundColor: currentConfig.accentColor,
+                  color: selectedRole === 'teacher' ? '#ffffff' : '#050814',
+                  boxShadow: `0 0 20px ${currentConfig.accentColor}60`
+                }}
+              >
+                {isLoading ? (
+                  <span className="flex items-center gap-2">
+                    <span className="w-4 h-4 rounded-full border-2 border-current border-t-transparent animate-spin" />
+                    Authenticating Node...
+                  </span>
+                ) : (
+                  <>
+                    <span>Enter {currentConfig.title}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
+              </button>
+            </form>
+
+            <div className="mt-6 text-center text-[11px] text-slate-400">
+              VTU / Autonomous Academic Session 2026 • Encrypted Single Sign-On
+            </div>
+
+          </div>
+
+        </div>
+
+      </div>
+    </NeonGridBackground>
+  );
+};

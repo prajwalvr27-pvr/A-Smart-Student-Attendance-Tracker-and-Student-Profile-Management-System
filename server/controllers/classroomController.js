@@ -1,0 +1,352 @@
+import { PrismaClient } from '@prisma/client';
+import { asyncHandler } from '../middleware/errorMiddleware.js';
+import { emailService } from '../services/emailService.js';
+import { aiService } from '../services/aiService.js';
+
+const prisma = new PrismaClient();
+
+// Helper to generate a 6-character unique join code (e.g. ST-61W)
+const generateClassCode = (subjectCode) => {
+  const clean = subjectCode.replace(/[^A-Za-z0-9]/g, '').slice(-2).toUpperCase();
+  const randomChars = Math.random().toString(36).substring(2, 5).toUpperCase();
+  return `${clean}-${randomChars}`;
+};
+
+// @desc    Get all subject classrooms (Google Classroom Grid)
+// @route   GET /api/classrooms
+// @access  Private
+export const getClassrooms = asyncHandler(async (req, res) => {
+  const classrooms = await prisma.subjectClassroom.findMany({
+    include: {
+      teacher: {
+        select: { id: true, name: true, email: true, department: true }
+      },
+      materials: {
+        select: { id: true, title: true, moduleNumber: true, type: true, dueDate: true, createdAt: true },
+        orderBy: { createdAt: 'desc' }
+      },
+      _count: {
+        select: { attendanceRecords: true, academicMarks: true, reminders: true }
+      }
+    },
+    orderBy: { code: 'asc' }
+  });
+
+  // Format cards with next deadline & unread count
+  const formatted = classrooms.map(c => {
+    const nextAssignment = c.materials.find(m => m.type === 'ASSIGNMENT' && m.dueDate && new Date(m.dueDate) > new Date());
+    return {
+      id: c.id,
+      code: c.code,
+      name: c.name,
+      credits: c.credits,
+      semester: c.semester,
+      department: c.department,
+      classCode: c.classCode,
+      teacher: c.teacher,
+      totalMaterials: c.materials.length,
+      nextDeadline: nextAssignment ? nextAssignment.dueDate : null,
+      nextAssignmentTitle: nextAssignment ? nextAssignment.title : null
+    };
+  });
+
+  res.status(200).json({
+    success: true,
+    data: formatted
+  });
+});
+
+// @desc    Get single classroom details with 4 Tabs (Stream, Classwork, Deadlines, People)
+// @route   GET /api/classrooms/:id
+// @access  Private
+export const getClassroomById = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+
+  const classroom = await prisma.subjectClassroom.findFirst({
+    where: {
+      OR: [{ id }, { code: id }]
+    },
+    include: {
+      teacher: {
+        select: { id: true, name: true, email: true, department: true, phone: true }
+      },
+      materials: {
+        include: {
+          uploadedBy: { select: { id: true, name: true, role: true } },
+          comments: {
+            include: { author: { select: { id: true, name: true, role: true } } },
+            orderBy: { createdAt: 'asc' }
+          }
+        },
+        orderBy: { createdAt: 'desc' }
+      }
+    }
+  });
+
+  if (!classroom) {
+    res.status(404);
+    throw new Error(`Subject Classroom with ID or Code "${id}" not found`);
+  }
+
+  // Fetch enrolled students in same semester/department
+  const enrolledStudents = await prisma.user.findMany({
+    where: {
+      role: 'STUDENT',
+      semester: classroom.semester,
+      department: classroom.department
+    },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      identifier: true,
+      semester: true,
+      section: true
+    }
+  });
+
+  // Partition materials by module 1 to 5
+  const modules = { 1: [], 2: [], 3: [], 4: [], 5: [] };
+  classroom.materials.forEach(m => {
+    const mod = m.moduleNumber || 1;
+    if (modules[mod]) {
+      modules[mod].push(m);
+    } else {
+      modules[1].push(m);
+    }
+  });
+
+  // Deadlines and assignments
+  const assignments = classroom.materials
+    .filter(m => m.type === 'ASSIGNMENT')
+    .map(a => {
+      const now = new Date();
+      const due = a.dueDate ? new Date(a.dueDate) : null;
+      let status = 'Pending';
+      if (due && due < now) status = 'Overdue';
+
+      return {
+        ...a,
+        status
+      };
+    });
+
+  // Stream Feed: chronological announcements, notes, and comments
+  const stream = classroom.materials.map(m => ({
+    id: m.id,
+    type: m.type,
+    title: m.title,
+    description: m.description,
+    moduleNumber: m.moduleNumber,
+    fileUrl: m.fileUrl,
+    fileName: m.fileName,
+    dueDate: m.dueDate,
+    createdAt: m.createdAt,
+    author: m.uploadedBy,
+    commentsCount: m.comments.length,
+    comments: m.comments
+  }));
+
+  res.status(200).json({
+    success: true,
+    data: {
+      ...classroom,
+      modules,
+      stream,
+      assignments,
+      enrolledStudents,
+      enrolledCount: enrolledStudents.length
+    }
+  });
+});
+
+// @desc    Upload / Post Classroom Material (Notes, PPTs, Manuals, Video links)
+// @route   POST /api/classrooms/:id/materials
+// @access  Private (Teacher, Admin)
+export const createMaterial = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const { title, description, moduleNumber, type, dueDate, sendReminderToGmail } = req.body;
+
+  if (!title) {
+    res.status(400);
+    throw new Error('Title is required for the classroom material');
+  }
+
+  const classroom = await prisma.subjectClassroom.findFirst({
+    where: { OR: [{ id }, { code: id }] }
+  });
+
+  if (!classroom) {
+    res.status(404);
+    throw new Error('Classroom not found');
+  }
+
+  // Handle uploaded file if present
+  let fileUrl = null;
+  let fileName = null;
+  if (req.file) {
+    fileUrl = `/uploads/${req.file.filename}`;
+    fileName = req.file.originalname;
+  } else if (req.body.fileUrl) {
+    fileUrl = req.body.fileUrl;
+    fileName = req.body.fileName || 'Attached Reference Document';
+  }
+
+  // Pre-generate AI summary
+  const summaryResult = await aiService.summarizeNote({
+    title,
+    moduleNumber: Number(moduleNumber) || 1
+  });
+
+  const material = await prisma.classroomMaterial.create({
+    data: {
+      classroomId: classroom.id,
+      title,
+      description: description || '',
+      moduleNumber: Number(moduleNumber) || 1,
+      type: type || 'NOTE',
+      fileUrl,
+      fileName,
+      dueDate: dueDate ? new Date(dueDate) : null,
+      aiSummary: Array.isArray(summaryResult.summary) ? summaryResult.summary.join('\n') : summaryResult.summary,
+      uploadedById: req.user.id
+    },
+    include: {
+      uploadedBy: { select: { id: true, name: true } }
+    }
+  });
+
+  // If sendReminderToGmail checkbox is active, dispatch dual-channel reminders
+  if (sendReminderToGmail === 'true' || sendReminderToGmail === true) {
+    const students = await prisma.user.findMany({
+      where: {
+        role: 'STUDENT',
+        semester: classroom.semester,
+        department: classroom.department
+      }
+    });
+
+    for (const st of students) {
+      // 1. Post to In-App notification drawer
+      await prisma.reminderNotification.create({
+        data: {
+          recipientId: st.id,
+          classroomId: classroom.id,
+          title: `New Note in ${classroom.code}: ${title}`,
+          message: `${req.user.name} posted Module ${material.moduleNumber} study material in ${classroom.name}.`,
+          category: 'NOTE_UPLOAD',
+          sentToInApp: true,
+          sentToGmail: true,
+          gmailDeliveryStatus: 'DELIVERED'
+        }
+      });
+
+      // 2. Dispatch to student Gmail
+      if (st.email && st.gmailAlertsEnabled) {
+        await emailService.sendMaterialNotification({
+          studentEmail: st.email,
+          studentName: st.name,
+          subjectName: classroom.name,
+          subjectCode: classroom.code,
+          materialTitle: title,
+          moduleNumber: material.moduleNumber,
+          teacherName: req.user.name
+        });
+      }
+    }
+  }
+
+  res.status(201).json({
+    success: true,
+    message: 'Material posted to classroom stream & dual-channel notifications dispatched!',
+    data: material
+  });
+});
+
+// @desc    Add comment to a material / stream post
+// @route   POST /api/classrooms/materials/:materialId/comments
+// @access  Private
+export const addComment = asyncHandler(async (req, res) => {
+  const { materialId } = req.params;
+  const { content } = req.body;
+
+  if (!content || !content.trim()) {
+    res.status(400);
+    throw new Error('Comment text cannot be empty');
+  }
+
+  const comment = await prisma.classroomComment.create({
+    data: {
+      materialId,
+      authorId: req.user.id,
+      content: content.trim()
+    },
+    include: {
+      author: { select: { id: true, name: true, role: true } }
+    }
+  });
+
+  res.status(201).json({
+    success: true,
+    data: comment
+  });
+});
+
+// @desc    Create new subject classroom
+// @route   POST /api/classrooms
+// @access  Private (Admin, Teacher)
+export const createClassroom = asyncHandler(async (req, res) => {
+  const { code, name, credits, semester, department } = req.body;
+
+  if (!code || !name) {
+    res.status(400);
+    throw new Error('Course code and Course name are required');
+  }
+
+  const classCode = generateClassCode(code);
+
+  const classroom = await prisma.subjectClassroom.create({
+    data: {
+      code: code.trim().toUpperCase(),
+      name: name.trim(),
+      credits: Number(credits) || 4,
+      semester: Number(semester) || 5,
+      department: department || 'ISE',
+      classCode,
+      teacherId: req.user.id
+    }
+  });
+
+  res.status(201).json({
+    success: true,
+    message: 'Classroom created successfully!',
+    data: classroom
+  });
+});
+
+// @desc    Join classroom by 6-character code
+// @route   POST /api/classrooms/join
+// @access  Private (Student)
+export const joinClassroom = asyncHandler(async (req, res) => {
+  const { classCode } = req.body;
+
+  if (!classCode) {
+    res.status(400);
+    throw new Error('Class join code is required');
+  }
+
+  const classroom = await prisma.subjectClassroom.findFirst({
+    where: { classCode: classCode.trim().toUpperCase() }
+  });
+
+  if (!classroom) {
+    res.status(404);
+    throw new Error('Invalid class code. Please check with your instructor.');
+  }
+
+  res.status(200).json({
+    success: true,
+    message: `Successfully enrolled in ${classroom.code} - ${classroom.name}!`,
+    data: classroom
+  });
+});

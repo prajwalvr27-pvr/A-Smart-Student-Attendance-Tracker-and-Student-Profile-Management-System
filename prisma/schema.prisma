@@ -1,0 +1,138 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                 String               @id @default(uuid())
+  name               String
+  email              String               @unique // Gmail address
+  identifier         String               @unique // USN, Faculty ID, or Admin ID
+  passwordHash       String
+  role               String               @default("STUDENT") // ADMIN, TEACHER, STUDENT
+  department         String               @default("CSE")
+  semester           Int                  @default(6)
+  section            String               @default("A")
+  phone              String?
+  skills             String?              // Comma-separated or JSON string
+  achievements       String?              // Comma-separated or JSON string
+  gmailAlertsEnabled Boolean              @default(true)
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  taughtClassrooms   SubjectClassroom[]   @relation("TeacherClassrooms")
+  materialsUploaded  ClassroomMaterial[]  @relation("UploadedMaterials")
+  comments           ClassroomComment[]   @relation("UserComments")
+  attendanceRecords  AttendanceRecord[]   @relation("StudentAttendance")
+  markedAttendance   AttendanceRecord[]   @relation("TeacherMarkedAttendance")
+  academicMarks      AcademicMark[]       @relation("StudentMarks")
+  remindersReceived  ReminderNotification[] @relation("UserReminders")
+}
+
+model SubjectClassroom {
+  id                 String               @id @default(uuid())
+  code               String               @unique // e.g. 21CS61
+  name               String               // e.g. Full Stack Web Development
+  credits            Int                  @default(4)
+  semester           Int                  @default(6)
+  department         String               @default("CSE")
+  classCode          String               @unique // Unique 6-char join code (e.g. ST-61W)
+  teacherId          String
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  teacher            User                 @relation("TeacherClassrooms", fields: [teacherId], references: [id], onDelete: Cascade)
+  materials          ClassroomMaterial[]
+  attendanceRecords  AttendanceRecord[]
+  academicMarks      AcademicMark[]
+  reminders          ReminderNotification[]
+}
+
+model ClassroomMaterial {
+  id                 String               @id @default(uuid())
+  classroomId        String
+  title              String
+  description        String?
+  moduleNumber       Int                  @default(1) // Module 1 to 5
+  type               String               @default("NOTE") // NOTE, ASSIGNMENT, ANNOUNCEMENT, QUESTION_BANK
+  fileUrl            String?
+  fileName           String?
+  dueDate            DateTime?
+  aiSummary          String?
+  uploadedById       String
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  classroom          SubjectClassroom     @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  uploadedBy         User                 @relation("UploadedMaterials", fields: [uploadedById], references: [id], onDelete: Cascade)
+  comments           ClassroomComment[]
+}
+
+model ClassroomComment {
+  id                 String               @id @default(uuid())
+  materialId         String
+  authorId           String
+  content            String
+  createdAt          DateTime             @default(now())
+
+  material           ClassroomMaterial    @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  author             User                 @relation("UserComments", fields: [authorId], references: [id], onDelete: Cascade)
+}
+
+model AttendanceRecord {
+  id                 String               @id @default(uuid())
+  studentId          String
+  classroomId        String
+  date               String               // YYYY-MM-DD
+  session            String               @default("Morning")
+  status             String               @default("PRESENT") // PRESENT, ABSENT, LATE
+  markedById         String
+  createdAt          DateTime             @default(now())
+
+  student            User                 @relation("StudentAttendance", fields: [studentId], references: [id], onDelete: Cascade)
+  classroom          SubjectClassroom     @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  markedBy           User                 @relation("TeacherMarkedAttendance", fields: [markedById], references: [id], onDelete: Cascade)
+}
+
+model AcademicMark {
+  id                 String               @id @default(uuid())
+  studentId          String
+  classroomId        String
+  cie1               Float                @default(0) // Out of 50
+  cie2               Float                @default(0) // Out of 50
+  cie3               Float                @default(0) // Out of 50
+  assignmentMarks    Float                @default(0) // Out of 20
+  internalTotal      Float                @default(0) // CIE average + Assignment (out of 50)
+  seeMarks           Float                @default(0) // Out of 100
+  totalMarks         Float                @default(0) // Out of 100
+  grade              String               @default("O") // O, A+, A, B+, B, C, F
+  gradePoint         Int                  @default(10) // 0 to 10
+  semester           Int                  @default(6)
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  student            User                 @relation("StudentMarks", fields: [studentId], references: [id], onDelete: Cascade)
+  classroom          SubjectClassroom     @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+}
+
+model ReminderNotification {
+  id                 String               @id @default(uuid())
+  recipientId        String?              // null means broadcast to all classroom students
+  classroomId        String?
+  title              String
+  message            String
+  category           String               @default("NOTE_UPLOAD") // NOTE_UPLOAD, ATTENDANCE_ALERT, MARKS_UPDATE, EXAM_REMINDER, ASSIGNMENT_DUE
+  sentToInApp        Boolean              @default(true)
+  sentToGmail        Boolean              @default(true)
+  gmailDeliveryStatus String              @default("PENDING") // DELIVERED, SIMULATED_DEV, FAILED
+  isRead             Boolean              @default(false)
+  scheduledAt        DateTime?
+  createdAt          DateTime             @default(now())
+
+  recipient          User?                @relation("UserReminders", fields: [recipientId], references: [id], onDelete: Cascade)
+  classroom          SubjectClassroom?    @relation(fields: [classroomId], references: [id], onDelete: SetNull)
+}
