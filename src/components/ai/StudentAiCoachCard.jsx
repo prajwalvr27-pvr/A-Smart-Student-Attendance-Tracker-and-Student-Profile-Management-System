@@ -1,13 +1,26 @@
 import React from 'react';
-import { Sparkles, TrendingUp, AlertTriangle, CheckCircle2, ArrowRight } from 'lucide-react';
+import { Sparkles, ArrowRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useApp } from '../../context/AppContext';
 
 export const StudentAiCoachCard = ({ student }) => {
-  const att = student?.overallAttendance || 88.8;
-  const sgpa = student?.sgpa || 9.24;
+  const { subjects } = useApp();
+  const att = student?.totalClasses > 0 ? student.overallAttendance : 0;
+  const sgpa = student?.sgpa ?? 0;
 
   const isShortage = att < 75;
   const isWarning = att >= 75 && att < 85;
+
+  // Dynamically identify lowest-scoring subject for this specific student
+  let focusSubject = subjects?.[0] || { code: 'BCS501', name: 'Software Engineering & Project Management' };
+  let lowestScore = 101;
+  (subjects || []).forEach(sub => {
+    const score = student?.marks?.[sub.code]?.total;
+    if (typeof score === 'number' && score < lowestScore) {
+      lowestScore = score;
+      focusSubject = sub;
+    }
+  });
 
   return (
     <div className="p-6 rounded-3xl bg-gradient-to-br from-[#0B1026] via-[#111836] to-[#0B1026] border border-[#B026FF]/40 shadow-neon-purple space-y-4">
@@ -56,9 +69,11 @@ export const StudentAiCoachCard = ({ student }) => {
         <div className="p-4 rounded-2xl bg-[#050814]/80 border border-[#1A234A] space-y-1">
           <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">Recommended Focus Course</span>
           <div className="text-base font-bold text-white truncate">
-            Machine Learning (21CS62)
+            {focusSubject.name} ({focusSubject.code})
           </div>
-          <p className="text-[11px] text-slate-400">Revise Module 2 gradient derivations for upcoming CIE.</p>
+          <p className="text-[11px] text-slate-400">
+            Revise key module notes and question bank to elevate your score above 90%.
+          </p>
         </div>
 
       </div>

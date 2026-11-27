@@ -21,45 +21,36 @@ export const ClassroomPage = () => {
   const { role, subjects } = useApp();
   const [classrooms, setClassrooms] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [isJoinOpen, setIsJoinOpen] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [joinMessage, setJoinMessage] = useState('');
+  const [createError, setCreateError] = useState('');
   const [createForm, setCreateForm] = useState({
     code: '',
     name: '',
     credits: 4,
     semester: 5,
-    department: 'ISE'
+    department: 'CSE'
   });
 
-  // Load classrooms from API or fallback to mock subjects
+  // Load live classrooms strictly from Express + SQLite API
   useEffect(() => {
     let isMounted = true;
+    setLoading(true);
+    setLoadError('');
     api.getClassrooms()
       .then(res => {
-        if (isMounted && res.data && res.data.length > 0) {
-          setClassrooms(res.data);
-        } else if (isMounted) {
-          setClassrooms(subjects.map(s => ({
-            ...s,
-            id: s.code,
-            classCode: `${s.code.slice(-2)}-${Math.random().toString(36).substring(2, 5).toUpperCase()}`,
-            teacher: { name: s.faculty },
-            totalMaterials: 5
-          })));
+        if (isMounted) {
+          setClassrooms(Array.isArray(res.data) ? res.data : []);
         }
       })
-      .catch(() => {
+      .catch((err) => {
         if (isMounted) {
-          setClassrooms(subjects.map(s => ({
-            ...s,
-            id: s.code,
-            classCode: `${s.code.slice(-2)}-${Math.random().toString(36).substring(2, 5).toUpperCase()}`,
-            teacher: { name: s.faculty },
-            totalMaterials: 5
-          })));
+          setLoadError(err?.message || 'Unable to fetch classrooms from database.');
+          setClassrooms([]);
         }
       })
       .finally(() => {
@@ -67,7 +58,7 @@ export const ClassroomPage = () => {
       });
 
     return () => { isMounted = false; };
-  }, [subjects]);
+  }, []);
 
   const handleJoinSubmit = async (e) => {
     e.preventDefault();
@@ -76,40 +67,30 @@ export const ClassroomPage = () => {
     try {
       const res = await api.joinClassroom(joinCodeInput.trim());
       setJoinMessage(res.message || 'Enrolled successfully!');
+      const updated = await api.getClassrooms().catch(() => null);
+      if (updated?.data) setClassrooms(updated.data);
       setTimeout(() => {
         setIsJoinOpen(false);
         setJoinMessage('');
         setJoinCodeInput('');
       }, 1500);
     } catch (err) {
-      setJoinMessage(`Enrollment notice: Connected to class stream for ${joinCodeInput.toUpperCase()}`);
-      setTimeout(() => {
-        setIsJoinOpen(false);
-        setJoinMessage('');
-      }, 1500);
+      setJoinMessage(err?.message || `No classroom found for code ${joinCodeInput.toUpperCase()}.`);
     }
   };
 
   const handleCreateSubmit = async (e) => {
     e.preventDefault();
+    setCreateError('');
     try {
       const res = await api.createClassroom(createForm);
       if (res.data) {
         setClassrooms(prev => [res.data, ...prev]);
       }
       setIsCreateOpen(false);
-      setCreateForm({ code: '', name: '', credits: 4, semester: 5, department: 'ISE' });
+      setCreateForm({ code: '', name: '', credits: 4, semester: 5, department: 'CSE' });
     } catch (err) {
-      // Local fallback
-      const newClass = {
-        id: createForm.code,
-        ...createForm,
-        classCode: `${createForm.code.slice(-2)}-NEW`,
-        teacher: { name: 'Faculty Instructor' },
-        totalMaterials: 1
-      };
-      setClassrooms(prev => [newClass, ...prev]);
-      setIsCreateOpen(false);
+      setCreateError(err?.message || 'Unable to create classroom.');
     }
   };
 
@@ -176,16 +157,30 @@ export const ClassroomPage = () => {
 
           <div className="text-xs text-slate-400 font-mono flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-[#00FF9D]" />
-            <span>Showing {filteredClassrooms.length} Active Courses (Semester 5 ISE)</span>
+            <span>Showing {filteredClassrooms.length} Active Courses (Semester 5 CSE)</span>
           </div>
         </div>
 
         {/* Classroom Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredClassrooms.map(c => (
-            <ClassroomCard key={c.id || c.code} classroom={c} />
-          ))}
-        </div>
+        {loading ? (
+          <div className="p-8 rounded-2xl bg-[#0B1026] border border-[#1A234A] text-center text-xs text-slate-400">
+            Loading live classrooms from database...
+          </div>
+        ) : loadError ? (
+          <div className="p-8 rounded-2xl bg-[#FF0055]/10 border border-[#FF0055]/40 text-center text-xs text-[#FF8A9E]">
+            {loadError}
+          </div>
+        ) : filteredClassrooms.length === 0 ? (
+          <div className="p-8 rounded-2xl bg-[#0B1026] border border-[#1A234A] text-center text-xs text-slate-400">
+            No classrooms match your query or none have been created yet.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {filteredClassrooms.map(c => (
+              <ClassroomCard key={c.id || c.code} classroom={c} />
+            ))}
+          </div>
+        )}
 
       </div>
 
@@ -213,7 +208,7 @@ export const ClassroomPage = () => {
                 <input
                   type="text"
                   required
-                  placeholder="e.g. ST-61W or ML-92K"
+                  placeholder="e.g. SE-501 or AI-515"
                   value={joinCodeInput}
                   onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
                   className="w-full px-4 py-2.5 rounded-xl bg-[#111836] border border-[#1A234A] text-sm text-white font-mono focus:outline-none focus:border-[#00F0FF]"
@@ -256,7 +251,7 @@ export const ClassroomPage = () => {
                   <input
                     type="text"
                     required
-                    placeholder="21IS55"
+                    placeholder="BCS515C"
                     value={createForm.code}
                     onChange={(e) => setCreateForm({ ...createForm, code: e.target.value.toUpperCase() })}
                     className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#B026FF]"
@@ -295,8 +290,8 @@ export const ClassroomPage = () => {
                     onChange={(e) => setCreateForm({ ...createForm, department: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#B026FF]"
                   >
-                    <option value="ISE">ISE</option>
                     <option value="CSE">CSE</option>
+                    <option value="ISE">ISE</option>
                     <option value="ECE">ECE</option>
                   </select>
                 </div>
@@ -313,7 +308,7 @@ export const ClassroomPage = () => {
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-[#1A234A]">
+                <div className="flex justify-end gap-2 pt-3 border-t border-[#1A234A]">
                 <button
                   type="button"
                   onClick={() => setIsCreateOpen(false)}
@@ -328,6 +323,11 @@ export const ClassroomPage = () => {
                   Create Class
                 </button>
               </div>
+              {createError && (
+                <div className="p-2.5 rounded-xl bg-[#FF0055]/15 border border-[#FF0055]/40 text-[#FF8A9E] text-xs font-semibold">
+                  {createError}
+                </div>
+              )}
             </form>
           </div>
         </div>

@@ -34,6 +34,7 @@ export const FrontendLayout = ({ children }) => {
   const {
     theme,
     role,
+    authRole,
     switchRole,
     logout,
     currentStudent,
@@ -136,13 +137,15 @@ export const FrontendLayout = ({ children }) => {
             </div>
           </Link>
 
-          <Link
-            to="/"
-            className="hidden md:flex items-center gap-1 text-xs text-slate-400 hover:text-white px-2.5 py-1 rounded-lg bg-[#111836]/60 border border-[#1A234A] hover:border-slate-600 transition-all ml-2"
-          >
-            <Home className="w-3.5 h-3.5 text-[#00F0FF]" />
-            <span>Landing Page</span>
-          </Link>
+          {authRole !== 'student' && (
+            <Link
+              to="/"
+              className="hidden md:flex items-center gap-1 text-xs text-slate-400 hover:text-white px-2.5 py-1 rounded-lg bg-[#111836]/60 border border-[#1A234A] hover:border-slate-600 transition-all ml-2"
+            >
+              <Home className="w-3.5 h-3.5 text-[#00F0FF]" />
+              <span>Landing Page</span>
+            </Link>
+          )}
 
           <Link
             to="/classroom"
@@ -169,7 +172,7 @@ export const FrontendLayout = ({ children }) => {
           </div>
 
           {/* ONLY Admin has authority over all options; Students and Teachers have role-locked badges */}
-          {role === 'admin' ? (
+          {authRole === 'admin' ? (
             <div className="flex items-center p-1 rounded-xl bg-[#050814] border border-[#00FF9D]/40 shadow-neon-emerald">
               <span className="hidden xl:inline text-[10px] font-bold uppercase tracking-wider text-[#00FF9D] px-2 flex items-center gap-1 font-mono">
                 <Shield className="w-3.5 h-3.5 text-[#00FF9D]" /> Admin View Control:
@@ -186,14 +189,22 @@ export const FrontendLayout = ({ children }) => {
               </button>
               <button
                 onClick={() => handleRoleChange('teacher')}
-                className="px-2.5 py-1 text-xs font-bold rounded-lg transition-all text-slate-400 hover:text-[#B026FF]"
+                className={`px-2.5 py-1 text-xs font-bold rounded-lg transition-all ${
+                  role === 'teacher'
+                    ? 'bg-[#B026FF] text-white shadow-neon-purple'
+                    : 'text-slate-400 hover:text-[#B026FF]'
+                }`}
                 title="Inspect Teacher Dashboard View"
               >
                 Teacher View
               </button>
               <button
                 onClick={() => handleRoleChange('student')}
-                className="px-2.5 py-1 text-xs font-bold rounded-lg transition-all text-slate-400 hover:text-[#00F0FF]"
+                className={`px-2.5 py-1 text-xs font-bold rounded-lg transition-all ${
+                  role === 'student'
+                    ? 'bg-[#00F0FF] text-[#050814] shadow-neon-cyan'
+                    : 'text-slate-400 hover:text-[#00F0FF]'
+                }`}
                 title="Inspect Student Dashboard View"
               >
                 Student View
@@ -210,7 +221,10 @@ export const FrontendLayout = ({ children }) => {
             <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#111836] border border-[#00F0FF]/40 text-xs shadow-[0_0_15px_rgba(0,240,255,0.15)]">
               <UserCheck className="w-4 h-4 text-[#00F0FF]" />
               <span className="font-mono text-xs text-slate-300">
-                Student USN: <span className="text-[#00F0FF] font-bold">{currentStudent?.usn || '1MS21CS001'}</span>
+                <span className="text-[#00F0FF] font-bold">{currentStudent?.usn || 'Student Portal'}</span>
+                {currentStudent?.email && (
+                  <span className="hidden md:inline text-slate-400"> • {currentStudent.email}</span>
+                )}
               </span>
             </div>
           )}

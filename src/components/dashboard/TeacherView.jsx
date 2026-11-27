@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   UserPlus,
   Users,
@@ -26,22 +27,31 @@ import {
   RefreshCw,
   Bell,
   ShieldCheck,
-  Zap
+  Zap,
+  Table2,
+  Upload,
+  Lock,
+  Search
 } from 'lucide-react';
 import { useApp, calculateGrade } from '../../context/AppContext';
 import { TeacherAtRiskDetectorCard } from '../ai/TeacherAtRiskDetectorCard';
+import { TeacherGoogleSheetMarks } from './TeacherGoogleSheetMarks';
 import { UserAvatar } from '../common/UserAvatar';
 import { api } from '../../services/api';
 
 export const TeacherView = () => {
+  const navigate = useNavigate();
   const {
     students,
     subjects,
     teachers,
     currentTeacher,
+    activeTeacherSubject,
+    setActiveTeacherSubject,
     updateStudentProfile,
     addStudent,
     markAttendanceRoster,
+    markSingleStudentAttendance,
     updateStudentMarks
   } = useApp();
 
@@ -49,8 +59,11 @@ export const TeacherView = () => {
   const [activeTab, setActiveTab] = useState('attendance'); // 'attendance' | 'marks' | 'profiles' | 'shortages'
 
   // --- ATTENDANCE ROSTER STATE ---
-  const [selectedSubject, setSelectedSubject] = useState('21IS51');
+  const [selectedSubject, setSelectedSubject] = useState(() => activeTeacherSubject || 'BCS501');
   const [sessionDate, setSessionDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [attSearch, setAttSearch] = useState('');
+  const [instantAlertToast, setInstantAlertToast] = useState('');
+  const [instantRowStatus, setInstantRowStatus] = useState({});
   
   // Local roster attendance state: { [usn]: boolean (true = present, false = absent) }
   const [attendanceState, setAttendanceState] = useState(() => {
@@ -60,6 +73,13 @@ export const TeacherView = () => {
     });
     return initial;
   });
+
+  useEffect(() => {
+    if (activeTeacherSubject) {
+      setSelectedSubject(activeTeacherSubject);
+      setMarksSubject(activeTeacherSubject);
+    }
+  }, [activeTeacherSubject]);
 
   const [attendanceSavedToast, setAttendanceSavedToast] = useState(false);
   const [attendanceSummaryText, setAttendanceSummaryText] = useState('');
@@ -166,74 +186,64 @@ export const TeacherView = () => {
     }));
   };
 
+  // Immediate Present/Absent click: when marked Absent, immediately dispatches Gmail notification
+  const handleInstantAttendanceMark = async (student, isPresent) => {
+    setAttendanceState(prev => ({ ...prev, [student.usn]: isPresent }));
+    const subMeta = subjects.find(s => s.code === selectedSubject);
+    const subName = subMeta?.name || selectedSubject;
+
+    if (!isPresent) {
+      setInstantRowStatus(prev => ({
+        ...prev,
+        [student.usn]: { sending: true, gmailSent: false, notice: '' }
+      }));
+    }
+
+    const res = await markSingleStudentAttendance(student.usn, selectedSubject, sessionDate, isPresent);
+    const noticeText =
+      res?.data?.exactNotice ||
+      `${student.name}, ${student.usn} is absent for this particular ${subName} class`;
+
+    if (!isPresent) {
+      setInstantRowStatus(prev => ({
+        ...prev,
+        [student.usn]: {
+          sending: false,
+          gmailSent: true,
+          isBelow75: Boolean(res?.data?.isBelow75),
+          notice: noticeText
+        }
+      }));
+      setInstantAlertToast(`✉️ Instant Gmail Sent to ${student.email}: "${noticeText}"${res?.data?.isBelow75 ? ' (+ <75% Shortage Exam Barring Alert)' : ''}`);
+      setTimeout(() => setInstantAlertToast(''), 8000);
+    } else {
+      setInstantRowStatus(prev => {
+        const copy = { ...prev };
+        delete copy[student.usn];
+        return copy;
+      });
+    }
+  };
+
   const handleCommitAttendance = async (e) => {
     e.preventDefault();
     setIsSubmittingAttendance(true);
-    const summary = await markAttendanceRoster(selectedSubject, sessionDate, attendanceState);
+    const fullMap = {};
+    students.forEach(s => {
+      fullMap[s.usn] = attendanceState[s.usn] ?? true;
+    });
+    const summary = await markAttendanceRoster(selectedSubject, sessionDate, fullMap);
     setAttendanceSummaryText(summary);
     setAttendanceSavedToast(true);
     setIsSubmittingAttendance(false);
     setTimeout(() => setAttendanceSavedToast(false), 8000);
   };
 
-  const presentCount = Object.values(attendanceState).filter(Boolean).length;
+  const presentCount = students.filter(s => attendanceState[s.usn] ?? true).length;
   const sessionPercentage = ((presentCount / (students.length || 1)) * 100).toFixed(1);
 
   // --- MARKS ENTRY STATE ---
-  const [marksSubject, setMarksSubject] = useState('21IS51');
-  const [marksState, setMarksState] = useState(() => {
-    const map = {};
-    students.forEach(s => {
-      const m = s.marks[marksSubject] || { cie1: 40, cie2: 42, assignment: 18, see: 80 };
-      map[s.usn] = {
-        cie1: m.cie1,
-        cie2: m.cie2,
-        assignment: m.assignment,
-        see: m.see
-      };
-    });
-    return map;
-  });
-
-  const [marksSavedToast, setMarksSavedToast] = useState(false);
-
-  // When subject changes in marks tab, load that subject's current marks
-  const handleMarksSubjectChange = (newSub) => {
-    setMarksSubject(newSub);
-    const map = {};
-    students.forEach(s => {
-      const m = s.marks[newSub] || { cie1: 40, cie2: 42, assignment: 18, see: 80 };
-      map[s.usn] = {
-        cie1: m.cie1,
-        cie2: m.cie2,
-        assignment: m.assignment,
-        see: m.see
-      };
-    });
-    setMarksState(map);
-  };
-
-  const handleMarkChange = (usn, field, val) => {
-    const num = Math.max(0, Number(val) || 0);
-    setMarksState(prev => ({
-      ...prev,
-      [usn]: {
-        ...prev[usn],
-        [field]: num
-      }
-    }));
-  };
-
-  const handleSaveAllMarks = () => {
-    students.forEach(s => {
-      const m = marksState[s.usn];
-      if (m) {
-        updateStudentMarks(s.usn, marksSubject, m);
-      }
-    });
-    setMarksSavedToast(true);
-    setTimeout(() => setMarksSavedToast(false), 3000);
-  };
+  const [marksSubject, setMarksSubject] = useState(() => activeTeacherSubject || 'BCS501');
 
   // --- PROFILE MANAGEMENT STATE ---
   const [selectedStudentUSN, setSelectedStudentUSN] = useState(students[0]?.usn || '');
@@ -246,7 +256,7 @@ export const TeacherView = () => {
     name: activeStudentData?.name || '',
     email: activeStudentData?.email || '',
     phone: activeStudentData?.phone || '',
-    department: activeStudentData?.department || 'ISE',
+    department: activeStudentData?.department || 'CSE',
     semester: activeStudentData?.semester || 5,
     section: activeStudentData?.section || 'A',
     skills: activeStudentData?.skills?.join(', ') || '',
@@ -312,78 +322,164 @@ export const TeacherView = () => {
     <div className="space-y-8 animate-fadeIn">
       
       {/* Teacher Header Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#1A234A]">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-[#1A234A]">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-[#B026FF]/15 text-[#B026FF] border border-[#B026FF]/30">
               Faculty Instructor Portal
             </span>
             <span className="text-xs text-slate-400 font-mono">
               Faculty ID: <span className="text-[#00F0FF] font-semibold">{currentTeacher.id}</span>
             </span>
+            <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-[#00FF9D]/15 text-[#00FF9D] border border-[#00FF9D]/30">
+              Active Subject: {selectedSubject} (All 8 CSE Subjects Unlocked)
+            </span>
           </div>
           <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight mt-1">
-            Student Profile, Attendance & Academic Grading Hub
+            Teacher Portal • Attendance, Google Sheets Marks &amp; Classroom
           </h2>
           <p className="text-xs sm:text-sm text-slate-400">
-            Welcome, {currentTeacher.name} ({currentTeacher.designation}, Dept. of {currentTeacher.department})
+            Welcome, {currentTeacher.name} ({currentTeacher.email} • Dept. of {currentTeacher.department})
           </p>
         </div>
 
-        {/* Action Tabs Switcher */}
-        <div className="flex items-center p-1 rounded-xl bg-[#0B1026] border border-[#1A234A]">
-          <button
-            onClick={() => setActiveTab('attendance')}
-            className={`px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-2 ${
-              activeTab === 'attendance'
-                ? 'bg-[#00FF9D] text-[#050814] shadow-neon-emerald'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            <CalendarCheck className="w-4 h-4" />
-            <span>Attendance Roster</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('marks')}
-            className={`px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-2 ${
-              activeTab === 'marks'
-                ? 'bg-[#B026FF] text-white shadow-neon-purple'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            <Award className="w-4 h-4" />
-            <span>CIE / SEE Grading</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('profiles')}
-            className={`px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-2 ${
-              activeTab === 'profiles'
-                ? 'bg-[#00F0FF] text-[#050814] shadow-neon-cyan'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            <Users className="w-4 h-4" />
-            <span>Profile Management</span>
-          </button>
-
+        {/* Connected Quick Navigation Pills */}
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => setActiveTab('shortages')}
-            className={`px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-2 ${
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 border ${
               activeTab === 'shortages'
-                ? 'bg-[#FF0055] text-white shadow-neon-crimson'
-                : 'text-slate-400 hover:text-white'
+                ? 'bg-[#FF0055] text-white border-[#FF0055] shadow-neon-crimson'
+                : 'bg-[#0B1026] text-slate-300 border-[#1A234A] hover:border-[#FF0055]/50'
             }`}
           >
             <AlertTriangle className="w-4 h-4 text-[#FF0055]" />
-            <span>Shortage Roster (&lt;75%)</span>
+            <span>&lt;75% Smart Reminders</span>
             {totalShortageCountAllSubs > 0 && (
               <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold bg-[#FF0055] text-white animate-pulse">
                 {totalShortageCountAllSubs}
               </span>
             )}
           </button>
+
+          <button
+            onClick={() => setActiveTab('profiles')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 border ${
+              activeTab === 'profiles'
+                ? 'bg-[#00F0FF] text-[#050814] border-[#00F0FF] shadow-neon-cyan'
+                : 'bg-[#0B1026] text-slate-300 border-[#1A234A] hover:border-[#00F0FF]/50'
+            }`}
+          >
+            <Users className="w-4 h-4" />
+            <span>Student Directory ({students.length})</span>
+          </button>
+        </div>
+      </div>
+
+      {/* ======================================================== */}
+      {/* 3 MAIN TEACHER PORTAL OPTIONS                            */}
+      {/* 1. Take Attendance | 2. Upload Marks | 3. Upload Notes    */}
+      {/* ======================================================== */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {/* Option 1: Take Attendance */}
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab('attendance');
+            document.getElementById('attendance-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
+          className={`text-left p-5 rounded-2xl border-2 transition-all group relative overflow-hidden ${
+            activeTab === 'attendance'
+              ? 'bg-[#00FF9D]/10 border-[#00FF9D] shadow-[0_0_25px_rgba(0,255,157,0.2)]'
+              : 'bg-[#0B1026] border-[#1A234A] hover:border-[#00FF9D]/60'
+          }`}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="p-3 rounded-xl bg-[#00FF9D]/15 text-[#00FF9D] border border-[#00FF9D]/30">
+              <CalendarCheck className="w-6 h-6" />
+            </div>
+            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black font-mono bg-[#00FF9D] text-[#050814]">
+              OPTION 1
+            </span>
+          </div>
+          <h3 className="text-lg font-black text-white mt-3 flex items-center justify-between">
+            <span>1. Take Attendance</span>
+            <ArrowRight className="w-4 h-4 text-[#00FF9D] group-hover:translate-x-1 transition-transform" />
+          </h3>
+          <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+            Display Name &amp; USN of every student for each subject. Marking <strong>Absent</strong> sends an instant Gmail alert to that student immediately.
+          </p>
+        </button>
+
+        {/* Option 2: Upload Marks (Google Sheets Grid) */}
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab('marks');
+            setMarksSubject(selectedSubject);
+            document.getElementById('academic-marks-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
+          className={`text-left p-5 rounded-2xl border-2 transition-all group relative overflow-hidden ${
+            activeTab === 'marks'
+              ? 'bg-[#B026FF]/15 border-[#B026FF] shadow-[0_0_25px_rgba(176,38,255,0.25)]'
+              : 'bg-[#0B1026] border-[#1A234A] hover:border-[#B026FF]/60'
+          }`}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="p-3 rounded-xl bg-[#B026FF]/15 text-[#B026FF] border border-[#B026FF]/30">
+              <Table2 className="w-6 h-6" />
+            </div>
+            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black font-mono bg-[#B026FF] text-white">
+              OPTION 2
+            </span>
+          </div>
+          <h3 className="text-lg font-black text-white mt-3 flex items-center justify-between">
+            <span>2. Upload Marks</span>
+            <ArrowRight className="w-4 h-4 text-[#B026FF] group-hover:translate-x-1 transition-transform" />
+          </h3>
+          <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+            Google Sheets-style grid: 2 Assign Tests (/25), 2 IAs (/25), Lab (/50), Avg &ge;20/50 &amp; Min 10/25 check + &lt;75% Attendance link.
+          </p>
+        </button>
+
+        {/* Option 3: Upload Notes (Directing to Classroom) */}
+        <div
+          className="p-5 rounded-2xl border-2 bg-[#0B1026] border-[#1A234A] hover:border-[#00F0FF]/70 transition-all flex flex-col justify-between group"
+        >
+          <div>
+            <div className="flex items-start justify-between gap-3">
+              <div className="p-3 rounded-xl bg-[#00F0FF]/15 text-[#00F0FF] border border-[#00F0FF]/30">
+                <Upload className="w-6 h-6" />
+              </div>
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black font-mono bg-[#00F0FF] text-[#050814]">
+                OPTION 3
+              </span>
+            </div>
+            <h3 className="text-lg font-black text-white mt-3">
+              3. Upload Notes (Classroom)
+            </h3>
+            <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+              Go directly to your subject Classroom stream to upload Module PDF notes, assignments &amp; notify students.
+            </p>
+          </div>
+
+          <div className="mt-4 pt-3 border-t border-[#1A234A] flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => navigate(`/classroom/${selectedSubject}?tab=classwork&upload=true`)}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-[#00F0FF] hover:bg-[#3bf5ff] text-[#050814] shadow-neon-cyan transition-all"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>Upload Notes ({selectedSubject})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/classroom')}
+              className="px-3 py-2 rounded-xl text-xs font-bold bg-[#111836] hover:bg-[#1A234A] text-[#00F0FF] border border-[#00F0FF]/30 transition-colors"
+            >
+              All 8 Classes
+            </button>
+          </div>
         </div>
       </div>
 
@@ -438,10 +534,15 @@ export const TeacherView = () => {
           <div className="p-6 rounded-2xl bg-[#0B1026] border border-[#1A234A] flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-4">
               <div>
-                <label className="text-[11px] font-semibold text-slate-400 block mb-1">Subject / Course</label>
+                <label className="text-[11px] font-semibold text-slate-400 block mb-1">Subject / Course (All 8 Available)</label>
                 <select
                   value={selectedSubject}
-                  onChange={(e) => setSelectedSubject(e.target.value)}
+                  onChange={(e) => {
+                    setSelectedSubject(e.target.value);
+                    setMarksSubject(e.target.value);
+                    setActiveTeacherSubject(e.target.value);
+                    setInstantRowStatus({});
+                  }}
                   className="px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-xs font-semibold text-white focus:outline-none focus:border-[#00FF9D]"
                 >
                   {subjects.map(s => (
@@ -505,6 +606,13 @@ export const TeacherView = () => {
             </div>
           </div>
 
+          {instantAlertToast && (
+            <div className="p-4 rounded-2xl bg-[#FF0055]/15 border-2 border-[#FF0055] text-white text-xs font-bold flex items-center gap-3 shadow-[0_0_25px_rgba(255,0,85,0.25)] animate-fadeIn">
+              <Mail className="w-5 h-5 text-[#FF0055] shrink-0 animate-bounce" />
+              <span>{instantAlertToast}</span>
+            </div>
+          )}
+
           {attendanceSavedToast && (
             <div className="p-4 rounded-2xl bg-[#00FF9D]/15 border-2 border-[#00FF9D] text-[#00FF9D] text-xs font-bold flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-[0_0_25px_rgba(0,255,157,0.3)] animate-fadeIn">
               <div className="flex items-center gap-2.5">
@@ -521,42 +629,51 @@ export const TeacherView = () => {
 
           {/* Interactive Student Roster Cards / Table */}
           <div className="p-6 rounded-2xl bg-[#0B1026] border border-[#1A234A] space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-white flex items-center gap-2">
-                <Users className="w-5 h-5 text-[#00FF9D]" />
-                Interactive Attendance Roster
-              </h3>
-              <span className="text-xs text-slate-400">
-                Click P/A buttons to toggle student state for this session
-              </span>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-white flex items-center gap-2">
+                  <Users className="w-5 h-5 text-[#00FF9D]" />
+                  Student Attendance Roster — {selectedSubject}
+                </h3>
+                <span className="text-xs text-slate-400">
+                  Clicking <strong>Absent</strong> sends an immediate Gmail notice (&quot;&lt;Name&gt;, &lt;USN&gt; is absent for this particular class&quot;) to that student
+                </span>
+              </div>
+
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  value={attSearch}
+                  onChange={(e) => setAttSearch(e.target.value)}
+                  placeholder="Search Student Name or USN..."
+                  className="pl-8 pr-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-xs text-white focus:outline-none focus:border-[#00FF9D] w-64"
+                />
+              </div>
             </div>
 
             <div className="overflow-x-auto rounded-xl border border-[#1A234A]">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="bg-[#111836] border-b border-[#1A234A] text-slate-300 font-semibold">
-                    <th className="py-3 px-4">Student</th>
+                    <th className="py-3 px-4">Student Name</th>
                     <th className="py-3 px-4">USN</th>
-                    <th className="py-3 px-4 text-center">Current Sub Attendance</th>
-                    <th className="py-3 px-4 text-center">Cumulative %</th>
-                    <th className="py-3 px-4 text-center">Attendance Status</th>
-                    <th className="py-3 px-4 text-center">Instant Alert Live Preview</th>
+                    <th className="py-3 px-4 text-center">Subject Attendance &amp; Exam Check</th>
+                    <th className="py-3 px-4 text-center">Mark Attendance (Instant Gmail)</th>
+                    <th className="py-3 px-4 text-center">Instant Gmail Notification Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#1A234A]">
-                  {students.map((st) => {
+                  {students
+                    .filter(s => {
+                      const q = attSearch.trim().toLowerCase();
+                      return !q || s.name.toLowerCase().includes(q) || s.usn.toLowerCase().includes(q);
+                    })
+                    .map((st) => {
                     const isPresent = attendanceState[st.usn] ?? true;
                     const subAtt = st.attendance[selectedSubject] || { attended: 0, total: 0, percentage: 0 };
-                    
-                    // Resulting % if Marked Absent
-                    const simTotalAbsent = subAtt.total + 1;
-                    const simAttendedAbsent = subAtt.attended;
-                    const resultingPctIfAbsent = Number(((simAttendedAbsent / simTotalAbsent) * 100).toFixed(1));
-
-                    // Resulting % if Marked Present
-                    const simTotalPresent = subAtt.total + 1;
-                    const simAttendedPresent = subAtt.attended + 1;
-                    const resultingPctIfPresent = Number(((simAttendedPresent / simTotalPresent) * 100).toFixed(1));
+                    const isBelow75 = subAtt.total > 0 && subAtt.percentage < 75;
+                    const liveRow = instantRowStatus[st.usn];
                     
                     return (
                       <tr key={st.usn} className="hover:bg-[#111836]/40 transition-colors">
@@ -569,25 +686,27 @@ export const TeacherView = () => {
                           />
                           <div>
                             <div className="font-bold text-white">{st.name}</div>
-                            <div className="text-[10px] text-slate-400">{st.department} - Sem {st.semester}</div>
+                            <div className="text-[10px] font-mono text-slate-400">{st.email}</div>
                           </div>
                         </td>
                         <td className="py-3 px-4 font-mono font-bold text-[#00F0FF]">{st.usn}</td>
                         <td className="py-3 px-4 text-center font-mono">
-                          <span className="text-slate-200 font-semibold">{subAtt.attended}</span> / {subAtt.total} classes
-                          <span className="text-[10px] text-slate-400 ml-1.5 font-bold">({subAtt.percentage}%)</span>
-                        </td>
-                        <td className="py-3 px-4 text-center font-mono font-bold">
-                          <span className={st.overallAttendance < 75 ? 'text-[#FF0055]' : st.overallAttendance < 85 ? 'text-[#FFB800]' : 'text-[#00FF9D]'}>
-                            {st.overallAttendance}%
+                          <span className="text-slate-200 font-semibold">{subAtt.attended}</span> / {subAtt.total}
+                          <span className={`ml-1.5 font-black ${isBelow75 ? 'text-[#FF0055]' : 'text-[#00FF9D]'}`}>
+                            ({subAtt.percentage}%)
                           </span>
+                          {isBelow75 && (
+                            <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#FF0055]/15 text-[#FF0055] border border-[#FF0055]/30 text-[9px] font-sans font-bold">
+                              <Lock className="w-2.5 h-2.5" /> &lt;75% Barred for Tests/Exams
+                            </div>
+                          )}
                         </td>
                         <td className="py-3 px-4 text-center">
                           <div className="inline-flex p-1 rounded-xl bg-[#050814] border border-[#1A234A]">
                             <button
                               type="button"
-                              onClick={() => setAttendanceState(prev => ({ ...prev, [st.usn]: true }))}
-                              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1 ${
+                              onClick={() => handleInstantAttendanceMark(st, true)}
+                              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 ${
                                 isPresent
                                   ? 'bg-[#00FF9D] text-[#050814] shadow-neon-emerald'
                                   : 'text-slate-500 hover:text-slate-300'
@@ -598,8 +717,8 @@ export const TeacherView = () => {
                             </button>
                             <button
                               type="button"
-                              onClick={() => setAttendanceState(prev => ({ ...prev, [st.usn]: false }))}
-                              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1 ${
+                              onClick={() => handleInstantAttendanceMark(st, false)}
+                              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 ${
                                 !isPresent
                                   ? 'bg-[#FF0055] text-white shadow-neon-crimson'
                                   : 'text-slate-500 hover:text-slate-300'
@@ -611,22 +730,24 @@ export const TeacherView = () => {
                           </div>
                         </td>
                         <td className="py-3 px-4 text-center">
-                          {!isPresent ? (
-                            resultingPctIfAbsent < 75 ? (
-                              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-bold bg-[#FF0055]/15 text-[#FF0055] border border-[#FF0055]/50 animate-pulse shadow-[0_0_12px_rgba(255,0,85,0.3)]">
-                                <AlertOctagon className="w-3.5 h-3.5 shrink-0 text-[#FF0055]" />
-                                <span>⚠️ Will Trigger Instant Absent + &lt;75% Gmail &amp; SMS Alert to Student &amp; Teacher ({resultingPctIfAbsent}%)</span>
-                              </div>
-                            ) : (
-                              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-bold bg-[#FFB800]/15 text-[#FFB800] border border-[#FFB800]/50 shadow-[0_0_10px_rgba(255,184,0,0.25)]">
-                                <Mail className="w-3.5 h-3.5 shrink-0 text-[#FFB800]" />
-                                <span>✉ Will Trigger Instant Absent Gmail &amp; SMS Alert ({resultingPctIfAbsent}%)</span>
-                              </div>
-                            )
+                          {liveRow?.sending ? (
+                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-bold bg-[#FFB800]/15 text-[#FFB800] border border-[#FFB800]/40">
+                              <RefreshCw className="w-3 h-3 animate-spin" /> Sending Gmail...
+                            </span>
+                          ) : liveRow?.gmailSent ? (
+                            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-bold bg-[#FF0055]/15 text-[#FF0055] border border-[#FF0055]/50">
+                              <Mail className="w-3.5 h-3.5 shrink-0" />
+                              <span>✉️ Gmail Sent to {st.email}</span>
+                            </div>
+                          ) : !isPresent ? (
+                            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-bold bg-[#FF0055]/15 text-[#FF0055] border border-[#FF0055]/40">
+                              <Mail className="w-3.5 h-3.5 shrink-0" />
+                              <span>Marked Absent</span>
+                            </div>
                           ) : (
                             <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold text-[#00FF9D] bg-[#00FF9D]/10 border border-[#00FF9D]/30">
                               <Check className="w-3 h-3 text-[#00FF9D]" />
-                              <span>Present ({resultingPctIfPresent}%)</span>
+                              <span>Present</span>
                             </div>
                           )}
                         </td>
@@ -642,169 +763,17 @@ export const TeacherView = () => {
       )}
 
       {/* ======================================================== */}
-      {/* TAB 2: CIE / SEE MARKS & GRADES ENTRY GRID               */}
+      {/* TAB 2: GOOGLE SHEETS MARKS UPLOAD MATRIX                 */}
       {/* ======================================================== */}
       {activeTab === 'marks' && (
-        <div id="academic-marks-section" className="space-y-6">
-          
-          <div className="p-6 rounded-2xl bg-[#0B1026] border border-[#1A234A] flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
-              <div>
-                <label className="text-[11px] font-semibold text-slate-400 block mb-1">Grading Course</label>
-                <select
-                  value={marksSubject}
-                  onChange={(e) => handleMarksSubjectChange(e.target.value)}
-                  className="px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-xs font-semibold text-white focus:outline-none focus:border-[#B026FF]"
-                >
-                  {subjects.map(s => (
-                    <option key={s.code} value={s.code}>
-                      {s.code} - {s.name} ({s.credits} Credits)
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="text-xs text-slate-400 pt-4 hidden sm:block">
-                Autonomous Grading Model: CIE (50%) + Assignment (20%) + SEE (50%) = Total 100
-              </div>
-            </div>
-
-            <button
-              onClick={handleSaveAllMarks}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold bg-[#B026FF] hover:bg-[#c64aff] text-white shadow-neon-purple transition-all"
-            >
-              <Save className="w-4 h-4" />
-              <span>Commit Marks to Central DB</span>
-            </button>
-          </div>
-
-          {marksSavedToast && (
-            <div className="p-3 rounded-xl bg-[#B026FF]/15 border border-[#B026FF]/40 text-[#B026FF] text-xs font-bold flex items-center gap-2 animate-fadeIn">
-              <Check className="w-4 h-4" /> Grades committed! Student SGPA auto-recalculated in real-time.
-            </div>
-          )}
-
-          {/* Interactive Marks Table */}
-          <div className="p-6 rounded-2xl bg-[#0B1026] border border-[#1A234A] space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-base font-bold text-white flex items-center gap-2">
-                  <Award className="w-5 h-5 text-[#B026FF]" />
-                  Marks Evaluation Grid: {marksSubject}
-                </h3>
-                <p className="text-xs text-slate-400">Edit values directly; Total, Letter Grade & Points calculate automatically.</p>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto rounded-xl border border-[#1A234A]">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="bg-[#111836] border-b border-[#1A234A] text-slate-300 font-semibold">
-                    <th className="py-3 px-4">Student</th>
-                    <th className="py-3 px-4">USN</th>
-                    <th className="py-3 px-4 text-center">CIE 1 (50)</th>
-                    <th className="py-3 px-4 text-center">CIE 2 (50)</th>
-                    <th className="py-3 px-4 text-center">Assignment (20)</th>
-                    <th className="py-3 px-4 text-center">SEE (100)</th>
-                    <th className="py-3 px-4 text-center">Total (100)</th>
-                    <th className="py-3 px-4 text-center">Grade</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#1A234A]">
-                  {students.map((st) => {
-                    const currentEntry = marksState[st.usn] || { cie1: 40, cie2: 40, assignment: 18, see: 80 };
-                    const cie1 = Number(currentEntry.cie1) || 0;
-                    const cie2 = Number(currentEntry.cie2) || 0;
-                    const assignment = Number(currentEntry.assignment) || 0;
-                    const see = Number(currentEntry.see) || 0;
-
-                    const computedTotal = Math.min(100, Math.max(0, Math.round(((cie1 + cie2)/100 * 30) + (assignment/20 * 20) + (see/100 * 50))));
-                    const gradeInfo = calculateGrade(computedTotal);
-
-                    return (
-                      <tr key={st.usn} className="hover:bg-[#111836]/40 transition-colors">
-                        <td className="py-3 px-4">
-                          <div className="font-bold text-white">{st.name}</div>
-                          <div className="text-[10px] text-slate-400">{st.department}</div>
-                        </td>
-                        <td className="py-3 px-4 font-mono font-bold text-[#00F0FF]">{st.usn}</td>
-                        
-                        {/* CIE 1 Input */}
-                        <td className="py-3 px-4 text-center">
-                          <input
-                            type="number"
-                            min="0"
-                            max="50"
-                            value={currentEntry.cie1}
-                            onChange={(e) => handleMarkChange(st.usn, 'cie1', e.target.value)}
-                            className="w-16 px-2 py-1 text-center font-mono rounded-lg bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#B026FF]"
-                          />
-                        </td>
-
-                        {/* CIE 2 Input */}
-                        <td className="py-3 px-4 text-center">
-                          <input
-                            type="number"
-                            min="0"
-                            max="50"
-                            value={currentEntry.cie2}
-                            onChange={(e) => handleMarkChange(st.usn, 'cie2', e.target.value)}
-                            className="w-16 px-2 py-1 text-center font-mono rounded-lg bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#B026FF]"
-                          />
-                        </td>
-
-                        {/* Assignment Input */}
-                        <td className="py-3 px-4 text-center">
-                          <input
-                            type="number"
-                            min="0"
-                            max="20"
-                            value={currentEntry.assignment}
-                            onChange={(e) => handleMarkChange(st.usn, 'assignment', e.target.value)}
-                            className="w-16 px-2 py-1 text-center font-mono rounded-lg bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#B026FF]"
-                          />
-                        </td>
-
-                        {/* SEE Input */}
-                        <td className="py-3 px-4 text-center">
-                          <input
-                            type="number"
-                            min="0"
-                            max="100"
-                            value={currentEntry.see}
-                            onChange={(e) => handleMarkChange(st.usn, 'see', e.target.value)}
-                            className="w-16 px-2 py-1 text-center font-mono rounded-lg bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#B026FF]"
-                          />
-                        </td>
-
-                        {/* Auto-computed Total */}
-                        <td className="py-3 px-4 text-center font-mono font-black text-white text-sm">
-                          {computedTotal}
-                        </td>
-
-                        {/* Auto-computed Grade Badge */}
-                        <td className="py-3 px-4 text-center">
-                          <span className={`px-2 py-0.5 rounded text-xs font-black font-mono ${
-                            gradeInfo.grade === 'O' || gradeInfo.grade === 'A+'
-                              ? 'bg-[#00FF9D]/15 text-[#00FF9D] border border-[#00FF9D]/30'
-                              : gradeInfo.grade === 'A' || gradeInfo.grade === 'B+'
-                              ? 'bg-[#00F0FF]/15 text-[#00F0FF] border border-[#00F0FF]/30'
-                              : gradeInfo.grade === 'B' || gradeInfo.grade === 'C'
-                              ? 'bg-[#FFB800]/15 text-[#FFB800] border border-[#FFB800]/30'
-                              : 'bg-[#FF0055]/15 text-[#FF0055] border border-[#FF0055]/30'
-                          }`}>
-                            {gradeInfo.grade} ({gradeInfo.gradePoint} pts)
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-        </div>
+        <TeacherGoogleSheetMarks
+          marksSubject={marksSubject}
+          onSubjectChange={(code) => {
+            setMarksSubject(code);
+            setSelectedSubject(code);
+            setActiveTeacherSubject(code);
+          }}
+        />
       )}
 
       {/* ======================================================== */}
@@ -827,11 +796,11 @@ export const TeacherView = () => {
                   setIsCreatingNewStudent(true);
                   setSelectedStudentUSN('');
                   setProfileForm({
-                    usn: `1MS21IS${Math.floor(100 + Math.random() * 900)}`,
+                    usn: `4SU24CS0${Math.floor(54 + Math.random() * 40)}`,
                     name: '',
                     email: '',
                     phone: '',
-                    department: 'ISE',
+                    department: 'CSE',
                     semester: 5,
                     section: 'A',
                     skills: '',
@@ -959,8 +928,8 @@ export const TeacherView = () => {
                     onChange={(e) => setProfileForm({ ...profileForm, department: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#00F0FF]"
                   >
-                    <option value="ISE">ISE</option>
                     <option value="CSE">CSE</option>
+                    <option value="ISE">ISE</option>
                     <option value="ECE">ECE</option>
                     <option value="AI&DS">AI&DS</option>
                   </select>

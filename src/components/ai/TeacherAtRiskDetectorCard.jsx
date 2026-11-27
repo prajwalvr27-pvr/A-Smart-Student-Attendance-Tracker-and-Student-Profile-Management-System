@@ -6,7 +6,7 @@ export const TeacherAtRiskDetectorCard = ({ students = [] }) => {
   const [dispatchStatus, setDispatchStatus] = useState({});
 
   // Detect students at risk (<75% attendance or SGPA < 7.0)
-  const atRiskStudents = students.filter(s => s.overallAttendance < 75 || s.sgpa < 7.0);
+  const atRiskStudents = students.filter(s => (s.totalClasses > 0 && s.overallAttendance < 75) || (s.sgpa > 0 && s.sgpa < 7.0));
 
   const handleSendRecoveryPlan = async (student) => {
     try {
@@ -84,7 +84,7 @@ export const TeacherAtRiskDetectorCard = ({ students = [] }) => {
                 </span>
               </div>
               <p className="text-xs text-slate-300">
-                At risk of SEE examination barring. Needs to attend next 7 consecutive classes to clear the 75% cutoff.
+                At risk of SEE examination barring. Needs to attend all upcoming scheduled classes to clear the 75% cutoff.
               </p>
             </div>
 

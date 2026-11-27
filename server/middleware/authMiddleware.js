@@ -27,6 +27,7 @@ export const protect = async (req, res, next) => {
           phone: true,
           skills: true,
           achievements: true,
+          activities: true,
           gmailAlertsEnabled: true
         }
       });
@@ -43,12 +44,18 @@ export const protect = async (req, res, next) => {
     }
   }
 
-  // If no Bearer token, allow demo fallback user if present in dev headers
+  // Fallback header lookup by identifier (USN / Faculty / Admin) or Gmail
   if (req.headers['x-demo-user-identifier']) {
     try {
-      const demoId = req.headers['x-demo-user-identifier'];
-      const user = await prisma.user.findUnique({
-        where: { identifier: demoId }
+      const demoId = String(req.headers['x-demo-user-identifier']).trim();
+      const user = await prisma.user.findFirst({
+        where: {
+          OR: [
+            { identifier: demoId },
+            { identifier: demoId.toUpperCase() },
+            { email: demoId.toLowerCase() }
+          ]
+        }
       });
       if (user) {
         req.user = user;

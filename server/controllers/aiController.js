@@ -11,10 +11,11 @@ const prisma = new PrismaClient();
 export const chatWithAi = asyncHandler(async (req, res) => {
   const { message, context = {} } = req.body;
   const user = req.user || {
-    id: req.body.userId || '1MS21IS001',
-    name: req.body.userName || 'Student',
+    id: req.body.userId || null,
+    name: req.body.userName || 'Guest User',
     role: req.body.role || 'STUDENT',
-    identifier: req.body.identifier || '1MS21IS001'
+    identifier: req.body.identifier || '',
+    email: req.body.email || ''
   };
 
   const response = await aiService.chatWithBot({
@@ -101,7 +102,7 @@ export const summarizeNote = asyncHandler(async (req, res) => {
 // @route   POST /api/ai/generate-quiz
 // @access  Private
 export const generateQuiz = asyncHandler(async (req, res) => {
-  const { subjectCode = '21IS51', topic = 'General' } = req.body;
+  const { subjectCode = 'BCS501', topic = 'General' } = req.body;
 
   const quiz = await aiService.generateQuiz({ subjectCode, topic });
 
@@ -126,11 +127,11 @@ export const getRiskAnalysis = asyncHandler(async (req, res) => {
   const studentsWithStats = students.map(st => {
     const total = st.attendanceRecords.length;
     const attended = st.attendanceRecords.filter(r => r.status === 'PRESENT').length;
-    const overallAttendance = total > 0 ? Number(((attended / total) * 100).toFixed(1)) : 88.8;
+    const overallAttendance = total > 0 ? Number(((attended / total) * 100).toFixed(1)) : 0;
 
     const sgpa = st.academicMarks.length > 0
       ? Number((st.academicMarks.reduce((acc, m) => acc + m.gradePoint, 0) / st.academicMarks.length).toFixed(2))
-      : 8.5;
+      : 0;
 
     return {
       id: st.id,
@@ -140,6 +141,8 @@ export const getRiskAnalysis = asyncHandler(async (req, res) => {
       department: st.department,
       semester: st.semester,
       overallAttendance,
+      totalClasses: total,
+      hasMarksData: st.academicMarks.length > 0,
       sgpa
     };
   });
@@ -173,7 +176,7 @@ Hello ${student.name},
 Your instructors and academic AI mentors have formulated an expedited recovery roadmap for your 5th Semester courses:
 
 1. Attendance Quota: Attend the next 7 consecutive classes without absenting.
-2. Academic Focus: Revise Module 1 & 2 Question Banks in Software Engineering (21IS51) and Computer Networks (21IS52).
+2. Academic Focus: Revise Module 1 & 2 Question Banks in Software Engineering & Project Management (BCS501) and Computer Networks (BCS502).
 3. Deliverables: Submit Assignment 2 on the Classroom Stream before the deadline.
 4. Mentorship: Schedule a 15-minute sync with your department counselor this Thursday.
 

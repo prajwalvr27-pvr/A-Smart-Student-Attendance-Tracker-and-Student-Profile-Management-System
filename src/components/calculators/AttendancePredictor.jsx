@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Sliders, CheckCircle2, AlertOctagon, AlertTriangle, ShieldCheck, HelpCircle, RotateCcw } from 'lucide-react';
 
-export const AttendancePredictor = ({ initialAttended = 33, initialTotal = 40, initialTarget = 75 }) => {
+export const AttendancePredictor = ({ initialAttended = 0, initialTotal = 0, initialTarget = 75 }) => {
   const [attended, setAttended] = useState(initialAttended);
   const [total, setTotal] = useState(initialTotal);
   const [target, setTarget] = useState(initialTarget);
@@ -25,8 +25,9 @@ export const AttendancePredictor = ({ initialAttended = 33, initialTotal = 40, i
     safeBunks = Math.max(0, maxTotal - total);
   }
 
-  const isCritical = currentPercentage < 75;
-  const isWarning = currentPercentage >= 75 && currentPercentage < 85;
+  const isZero = total === 0;
+  const isCritical = !isZero && currentPercentage < 75;
+  const isWarning = !isZero && currentPercentage >= 75 && currentPercentage < 85;
 
   return (
     <div className="p-6 rounded-3xl bg-[#0B1026] border border-[#1A234A] space-y-6">
@@ -92,8 +93,8 @@ export const AttendancePredictor = ({ initialAttended = 33, initialTotal = 40, i
           </div>
           <input
             type="range"
-            min="10"
-            max="80"
+            min="0"
+            max="120"
             value={total}
             onChange={(e) => {
               const val = Number(e.target.value);
@@ -103,8 +104,8 @@ export const AttendancePredictor = ({ initialAttended = 33, initialTotal = 40, i
             className="w-full accent-[#00F0FF] cursor-pointer"
           />
           <div className="flex justify-between text-[10px] text-slate-500 font-mono">
-            <span>10 min</span>
-            <span>80 max</span>
+            <span>0 min</span>
+            <span>120 max</span>
           </div>
         </div>
 
@@ -132,7 +133,9 @@ export const AttendancePredictor = ({ initialAttended = 33, initialTotal = 40, i
 
       {/* Prediction Output Card */}
       <div className={`p-5 rounded-2xl border transition-all ${
-        isCritical
+        isZero
+          ? 'bg-[#111836] border-[#1A234A]'
+          : isCritical
           ? 'bg-[#FF0055]/10 border-[#FF0055] shadow-neon-crimson'
           : isWarning
           ? 'bg-[#FFB800]/10 border-[#FFB800]/50'
@@ -141,7 +144,9 @@ export const AttendancePredictor = ({ initialAttended = 33, initialTotal = 40, i
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
-              {isCritical ? (
+              {isZero ? (
+                <HelpCircle className="w-5 h-5 text-[#00F0FF]" />
+              ) : isCritical ? (
                 <AlertOctagon className="w-5 h-5 text-[#FF0055]" />
               ) : isWarning ? (
                 <AlertTriangle className="w-5 h-5 text-[#FFB800]" />
@@ -149,14 +154,18 @@ export const AttendancePredictor = ({ initialAttended = 33, initialTotal = 40, i
                 <CheckCircle2 className="w-5 h-5 text-[#00FF9D]" />
               )}
               <span className="font-bold text-sm text-white">
-                {currentPercentage < target
+                {isZero
+                  ? 'No Sessions Logged Yet — Adjust Sliders to Simulate'
+                  : currentPercentage < target
                   ? `Shortage Detected: Target ${target}% Not Met`
                   : `Clearance Confirmed: Target ${target}% Met`}
               </span>
             </div>
 
             <p className="text-xs text-slate-300 leading-relaxed">
-              {currentPercentage < target
+              {isZero
+                ? 'Set total scheduled lectures and attended lectures above to model your 75% VTU attendance buffer or recovery quota.'
+                : currentPercentage < target
                 ? `You must attend the next ${consecutiveNeeded} consecutive classes without missing to reach ${target}%.`
                 : `You are safely in compliance. You can miss up to ${safeBunks} more classes without breaching your ${target}% target.`}
             </p>
@@ -164,12 +173,12 @@ export const AttendancePredictor = ({ initialAttended = 33, initialTotal = 40, i
 
           <div className="text-right flex-shrink-0">
             <span className="text-[10px] uppercase font-bold text-slate-400">
-              {currentPercentage < target ? 'Consecutive Required' : 'Safe Bunk Margin'}
+              {isZero ? 'Simulator Idle' : currentPercentage < target ? 'Consecutive Required' : 'Safe Bunk Margin'}
             </span>
             <div className={`text-2xl font-black font-mono ${
-              currentPercentage < target ? 'text-[#FF0055]' : 'text-[#00FF9D]'
+              isZero ? 'text-slate-400' : currentPercentage < target ? 'text-[#FF0055]' : 'text-[#00FF9D]'
             }`}>
-              {currentPercentage < target ? `${consecutiveNeeded} Classes` : `${safeBunks} Classes`}
+              {isZero ? '0 Classes' : currentPercentage < target ? `${consecutiveNeeded} Classes` : `${safeBunks} Classes`}
             </div>
           </div>
         </div>

@@ -76,7 +76,7 @@ class EmailService {
         </div>
 
         <div style="text-align: center; margin: 28px 0;">
-          <a href="http://localhost:5174/classroom" style="background: #00F0FF; color: #050814; font-weight: bold; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-size: 14px; display: inline-block;">
+          <a href="http://localhost:5173/classroom" style="background: #00F0FF; color: #050814; font-weight: bold; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-size: 14px; display: inline-block;">
             Open Classroom & Read Notes
           </a>
         </div>
@@ -140,7 +140,7 @@ class EmailService {
         </p>
 
         <div style="text-align: center; margin: 26px 0;">
-          <a href="http://localhost:5174/calculators" style="background: ${accentColor}; color: #050814; font-weight: bold; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-size: 14px; display: inline-block;">
+          <a href="http://localhost:5173/calculators" style="background: ${accentColor}; color: #050814; font-weight: bold; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-size: 14px; display: inline-block;">
             Launch Attendance Recovery Calculator
           </a>
         </div>

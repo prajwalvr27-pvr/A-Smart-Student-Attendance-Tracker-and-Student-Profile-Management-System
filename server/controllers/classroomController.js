@@ -32,6 +32,10 @@ export const getClassrooms = asyncHandler(async (req, res) => {
     orderBy: { code: 'asc' }
   });
 
+  const enrolledCount = await prisma.user.count({
+    where: { role: 'STUDENT' }
+  });
+
   // Format cards with next deadline & unread count
   const formatted = classrooms.map(c => {
     const nextAssignment = c.materials.find(m => m.type === 'ASSIGNMENT' && m.dueDate && new Date(m.dueDate) > new Date());
@@ -44,6 +48,7 @@ export const getClassrooms = asyncHandler(async (req, res) => {
       department: c.department,
       classCode: c.classCode,
       teacher: c.teacher,
+      enrolledCount,
       totalMaterials: c.materials.length,
       nextDeadline: nextAssignment ? nextAssignment.dueDate : null,
       nextAssignmentTitle: nextAssignment ? nextAssignment.title : null
@@ -88,13 +93,14 @@ export const getClassroomById = asyncHandler(async (req, res) => {
     throw new Error(`Subject Classroom with ID or Code "${id}" not found`);
   }
 
-  // Fetch enrolled students in same semester/department
+  // Fetch enrolled students (Strict Isolation: Students only see themselves; Admin/Teacher see cohort)
   const enrolledStudents = await prisma.user.findMany({
-    where: {
-      role: 'STUDENT',
-      semester: classroom.semester,
-      department: classroom.department
-    },
+    where: req.user?.role === 'STUDENT'
+      ? { id: req.user.id }
+      : {
+          role: 'STUDENT',
+          semester: classroom.semester
+        },
     select: {
       id: true,
       name: true,
@@ -102,7 +108,8 @@ export const getClassroomById = asyncHandler(async (req, res) => {
       identifier: true,
       semester: true,
       section: true
-    }
+    },
+    orderBy: { identifier: 'asc' }
   });
 
   // Partition materials by module 1 to 5
@@ -311,7 +318,7 @@ export const createClassroom = asyncHandler(async (req, res) => {
       name: name.trim(),
       credits: Number(credits) || 4,
       semester: Number(semester) || 5,
-      department: department || 'ISE',
+      department: department || 'CSE',
       classCode,
       teacherId: req.user.id
     }
@@ -348,5 +355,26 @@ export const joinClassroom = asyncHandler(async (req, res) => {
     success: true,
     message: `Successfully enrolled in ${classroom.code} - ${classroom.name}!`,
     data: classroom
+  });
+});
+
+// @desc    Delete subject classroom by ID or Code
+// @route   DELETE /api/classrooms/:id
+// @access  Private (Admin)
+export const deleteClassroom = asyncHandler(async (req, res) => {
+  const key = String(req.params.id || '').trim();
+  const existing = await prisma.subjectClassroom.findFirst({
+    where: { OR: [{ id: key }, { code: key.toUpperCase() }] }
+  });
+
+  if (!existing) {
+    res.status(404);
+    throw new Error('Classroom not found');
+  }
+
+  await prisma.subjectClassroom.delete({ where: { id: existing.id } });
+  res.status(200).json({
+    success: true,
+    message: `Removed course ${existing.code} (${existing.name}).`
   });
 });

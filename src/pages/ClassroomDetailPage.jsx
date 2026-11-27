@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, useSearchParams, Link } from 'react-router-dom';
 import {
   BookOpen,
   MessageSquare,
@@ -33,17 +33,38 @@ import { api } from '../services/api';
 
 export const ClassroomDetailPage = () => {
   const { id } = useParams();
+  const [searchParams] = useSearchParams();
   const { role, currentStudent, currentTeacher, subjects } = useApp();
 
-  const [activeTab, setActiveTab] = useState('stream'); // 'stream' | 'classwork' | 'assignments' | 'people'
+  const initialTab = searchParams.get('tab');
+  const [activeTab, setActiveTab] = useState(
+    initialTab === 'classwork' || initialTab === 'assignments' || initialTab === 'people'
+      ? initialTab
+      : 'stream'
+  ); // 'stream' | 'classwork' | 'assignments' | 'people'
   const [classroom, setClassroom] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
   // Comment input state
   const [commentInputs, setCommentInputs] = useState({});
 
   // Uploader Modal state (Teacher / Admin)
-  const [isUploadOpen, setIsUploadOpen] = useState(false);
+  const [isUploadOpen, setIsUploadOpen] = useState(
+    () => searchParams.get('upload') === 'true' && role !== 'student'
+  );
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [uploadError, setUploadError] = useState('');
+
+  useEffect(() => {
+    const tabParam = searchParams.get('tab');
+    if (tabParam === 'classwork' || tabParam === 'assignments' || tabParam === 'people' || tabParam === 'stream') {
+      setActiveTab(tabParam);
+    }
+    if (searchParams.get('upload') === 'true' && role !== 'student') {
+      setIsUploadOpen(true);
+    }
+  }, [searchParams, role]);
   const [uploadForm, setUploadForm] = useState({
     title: '',
     description: '',
@@ -76,7 +97,7 @@ export const ClassroomDetailPage = () => {
 
   // Bookmarked materials map
   const [bookmarked, setBookmarked] = useState({});
-  const [completedModules, setCompletedModules] = useState({ 1: true });
+  const [completedModules, setCompletedModules] = useState({});
 
   // AI Full PDF Analyzer Drawer / Modal state
   const [pdfAnalyzerModal, setPdfAnalyzerModal] = useState({
@@ -93,68 +114,21 @@ export const ClassroomDetailPage = () => {
     chatHistory: []
   });
 
-  // Load classroom details from API or local fallback
+  // Load live classroom details strictly from Express + SQLite API
   useEffect(() => {
     let isMounted = true;
+    setLoading(true);
+    setLoadError('');
     api.getClassroomById(id)
       .then(res => {
         if (isMounted && res.data) {
           setClassroom(res.data);
         }
       })
-      .catch(() => {
-        // Fallback mock structure
-        const sub = subjects.find(s => s.code === id) || subjects[0];
+      .catch((err) => {
         if (isMounted) {
-          setClassroom({
-            id: sub.code,
-            code: sub.code,
-            name: sub.name,
-            credits: sub.credits,
-            semester: sub.semester,
-            department: sub.department,
-            classCode: `${sub.code.slice(-2)}-${Math.random().toString(36).substring(2, 5).toUpperCase()}`,
-            teacher: { name: sub.faculty, email: 'faculty@college.edu', department: 'ISE' },
-            modules: {
-              1: [
-                { id: 'm1-1', title: `Module 1: Foundations & Core Concepts of ${sub.name}`, description: 'Lecture slides, cheat sheets, and architectural notes.', type: 'NOTE', fileName: 'Module_1_Lecture_Notes.pdf', fileUrl: '/uploads/sample.pdf', aiSummary: '• Covers foundational axioms and software architectures.\n• Key preparation guidelines for CIE 1.' }
-              ],
-              2: [
-                { id: 'm2-1', title: `Module 2: Advanced Processing & Implementations`, description: 'Deep dive into asynchronous processing and APIs.', type: 'NOTE', fileName: 'Module_2_Architecture.pdf', fileUrl: '/uploads/sample.pdf', aiSummary: '• Asynchronous stream handling and state trees.\n• Security verification best practices.' }
-              ],
-              3: [
-                { id: 'm3-1', title: `Module 3: Relational Modeling & Performance`, description: 'Database design, indexing, and normalized query plans.', type: 'NOTE', fileName: 'Module_3_Database_Design.pdf', fileUrl: '/uploads/sample.pdf', aiSummary: '• Query execution plans and connection optimization.\n• Practical case studies.' }
-              ],
-              4: [
-                { id: 'm4-1', title: `Module 4: Distributed Systems & Scalability`, description: 'Load balancing, Docker containers, and high availability.', type: 'NOTE', fileName: 'Module_4_Distributed_Systems.pdf', fileUrl: '/uploads/sample.pdf', aiSummary: '• Multi-node cluster orchestration and container builds.' }
-              ],
-              5: [
-                { id: 'm5-1', title: `Module 5: VTU Comprehensive Question Bank (100 Marks)`, description: 'Complete solved question bank for final semester exams.', type: 'QUESTION_BANK', fileName: 'Module_5_Solved_QuestionBank.pdf', fileUrl: '/uploads/sample.pdf', aiSummary: '• 100-mark solved repository covering all 5 modules with diagrams.' }
-              ]
-            },
-            stream: [
-              {
-                id: 'post-1',
-                type: 'NOTE',
-                title: `Welcome to ${sub.name} (Term 2026)`,
-                description: `Welcome all students! I have posted the Module 1 course outline and lecture materials in the Classwork tab. Please download and review page 1-12 before our next session.`,
-                createdAt: new Date().toISOString(),
-                author: { name: sub.faculty },
-                comments: [
-                  { id: 'c-1', content: 'Thank you Sir/Ma\'am, will prepare for the lecture.', author: { name: 'Student 01' } }
-                ]
-              }
-            ],
-            assignments: [
-              { id: 'a-1', title: `Assignment 1: Hands-on Case Study for ${sub.code}`, dueDate: new Date(Date.now() + 4 * 24 * 60 * 60 * 1000).toISOString(), status: 'Pending' }
-            ],
-            enrolledStudents: [
-              { id: '1', name: 'Student 01', identifier: '1MS21IS001', email: 'student01@college.edu' },
-              { id: '2', name: 'Student 02', identifier: '1MS21IS002', email: 'student02@college.edu' },
-              { id: '3', name: 'Student 03', identifier: '1MS21IS003', email: 'student03@college.edu' },
-              { id: '4', name: 'Student 04', identifier: '1MS21IS004', email: 'student04@college.edu' }
-            ]
-          });
+          setClassroom(null);
+          setLoadError(err?.message || `Unable to load classroom ${id} from database.`);
         }
       })
       .finally(() => {
@@ -162,7 +136,7 @@ export const ClassroomDetailPage = () => {
       });
 
     return () => { isMounted = false; };
-  }, [id, subjects]);
+  }, [id]);
 
   // Handle Comment Submission on stream post
   const handleCommentSubmit = (postId) => {
@@ -201,63 +175,49 @@ export const ClassroomDetailPage = () => {
     api.addComment(postId, text.trim()).catch(() => {});
   };
 
-  // Handle Teacher Upload Form
+  // Handle Teacher Upload Form (multipart FormData to Express + SQLite)
   const handleUploadSubmit = async (e) => {
     e.preventDefault();
+    setUploadError('');
     try {
-      await api.createMaterial(classroom.id || id, uploadForm);
-      setUploadSuccessToast('Material posted to classroom stream & dual-channel notifications dispatched!');
+      const formData = new FormData();
+      formData.append('title', uploadForm.title);
+      formData.append('description', uploadForm.description || '');
+      formData.append('moduleNumber', String(uploadForm.moduleNumber || 1));
+      formData.append('type', uploadForm.type || 'NOTE');
+      formData.append('sendReminderToGmail', String(Boolean(uploadForm.sendReminderToGmail)));
+      if (uploadForm.dueDate) {
+        formData.append('dueDate', uploadForm.dueDate);
+      }
+      if (selectedFile) {
+        formData.append('file', selectedFile);
+      }
+
+      await api.createMaterial(classroom.id || id, formData);
+      const refreshed = await api.getClassroomById(id).catch(() => null);
+      if (refreshed?.data) {
+        setClassroom(refreshed.data);
+      }
+      setUploadSuccessToast('Material saved to database & classroom notifications dispatched!');
+
+      setTimeout(() => {
+        setIsUploadOpen(false);
+        setUploadSuccessToast('');
+        setSelectedFile(null);
+        setUploadForm({
+          title: '',
+          description: '',
+          moduleNumber: 1,
+          type: 'NOTE',
+          fileUrl: '',
+          fileName: '',
+          dueDate: '',
+          sendReminderToGmail: true
+        });
+      }, 1500);
     } catch (err) {
-      // Local fallback
-      const newMat = {
-        id: `mat-${Date.now()}`,
-        title: uploadForm.title,
-        description: uploadForm.description,
-        moduleNumber: Number(uploadForm.moduleNumber),
-        type: uploadForm.type,
-        fileName: uploadForm.fileName || 'Lecture_Notes.pdf',
-        fileUrl: uploadForm.fileUrl || '/uploads/sample.pdf',
-        aiSummary: `• Generated summary for ${uploadForm.title}.\n• Focus on key algorithms and test cases.`
-      };
-
-      setClassroom(prev => {
-        if (!prev) return prev;
-        const modKey = Number(uploadForm.moduleNumber) || 1;
-        const updatedModules = { ...prev.modules };
-        updatedModules[modKey] = [newMat, ...(updatedModules[modKey] || [])];
-
-        const newStreamPost = {
-          id: `post-${Date.now()}`,
-          ...newMat,
-          author: { name: currentTeacher.name },
-          createdAt: new Date().toISOString(),
-          comments: []
-        };
-
-        return {
-          ...prev,
-          modules: updatedModules,
-          stream: [newStreamPost, ...prev.stream]
-        };
-      });
-
-      setUploadSuccessToast('Material posted! Dispatched In-App reminder + Gmail notice to all enrolled students.');
+      setUploadError(err?.message || 'Unable to upload material to server.');
     }
-
-    setTimeout(() => {
-      setIsUploadOpen(false);
-      setUploadSuccessToast('');
-      setUploadForm({
-        title: '',
-        description: '',
-        moduleNumber: 1,
-        type: 'NOTE',
-        fileUrl: '',
-        fileName: '',
-        dueDate: '',
-        sendReminderToGmail: true
-      });
-    }, 2000);
   };
 
   // Launch AI Summary
@@ -306,12 +266,12 @@ export const ClassroomDetailPage = () => {
         explanation: res.data?.explanation || 'AI analysis completed.',
         modelUsed: res.data?.modelUsed || 'GEMINI_2.5_FLASH'
       }));
-    } catch {
+    } catch (err) {
       setPdfAnalyzerModal(prev => ({
         ...prev,
         loading: false,
-        explanation: `### 1. OVERALL EXECUTIVE SUMMARY\nThis course document covers foundational engineering principles for ${material.title} in the 5th Semester ISE curriculum. It provides in-depth coverage of theoretical models, design patterns, lifecycle workflows, and architectural best practices.\n\n### 2. TOPIC-BY-TOPIC & CONCEPT BREAKDOWN\n• **Unit Architecture & Core Principles:** Introduction to system modules, functional dependencies, and interface contracts.\n• **Algorithmic Flow & Implementation Patterns:** Step-by-step operational mechanisms, concurrency handling, and state synchronizations.\n• **Performance Optimization:** Quantitative metrics, latency mitigation, defensive programming paradigms, and fault tolerance.\n\n### 3. KEY DEFINITIONS, MATHEMATICAL FORMULAS & EXAM HIGH-YIELD POINTS\n• **Key Definition:** *Modularity* — The degree to which components are decoupled with high cohesion.\n• **Core Metric:** *Throughput = Requests / Latency*.\n• **High-Yield VTU Exam Question (10 Marks):** Explain the architectural design and performance trade-offs with neat block diagrams.\n\n### 4. 5 AUTO-GENERATED PRACTICE QUESTIONS & DETAILED ANSWERS\n1. **Q: What is the main architectural pattern applied here?**\n   - **Answer:** Decoupled service architecture with asynchronous event loops.\n2. **Q: How does this system handle concurrent requests?**\n   - **Answer:** Non-blocking asynchronous event loops with task worker queues.\n3. **Q: Which metric tracks peak latency?**\n   - **Answer:** P99 response latency and transactions per second (TPS).\n4. **Q: What is the VTU passing requirement?**\n   - **Answer:** Cumulative 40% with ≥75% statutory attendance.\n5. **Q: What is the primary advantage over synchronous polling?**\n   - **Answer:** Eliminates CPU busy-waiting, reducing network overhead.`,
-        modelUsed: 'LOCAL_ACADEMIC_ENGINE'
+        explanation: `Unable to analyze "${material.title}" right now (${err?.message || 'AI service unavailable'}). You can still download and review the uploaded note directly.`,
+        modelUsed: 'UNAVAILABLE'
       }));
     }
   };
@@ -344,13 +304,13 @@ export const ClassroomDetailPage = () => {
           { sender: 'bot', text: res.data?.explanation || 'Here is the analysis based on this PDF.' }
         ]
       }));
-    } catch {
+    } catch (err) {
       setPdfAnalyzerModal(prev => ({
         ...prev,
         isAsking: false,
         chatHistory: [
           ...prev.chatHistory,
-          { sender: 'bot', text: `Based on ${pdfAnalyzerModal.fileName}, this topic covers core ISE 5th semester engineering patterns. Refer to Module notes for full architectural diagrams.` }
+          { sender: 'bot', text: `Unable to query document right now (${err?.message || 'AI backend unavailable'}).` }
         ]
       }));
     }
@@ -363,49 +323,43 @@ export const ClassroomDetailPage = () => {
       setQuizModal({
         open: true,
         subjectCode: classroom?.code || id,
-        questions: res.data.questions,
+        questions: res.data?.questions || [],
         currentIdx: 0,
         selectedOption: null,
         score: 0,
         showResult: false
       });
     } catch (err) {
-      // Local fallback quiz
-      setQuizModal({
-        open: true,
-        subjectCode: classroom?.code || id,
-        questions: [
-          {
-            id: 1,
-            question: `In ${classroom?.code || 'this course'}, what is the primary role of asynchronous lifecycle hooks?`,
-            options: ['Prevent UI re-renders', 'Manage async side-effects and cleanup subscriptions', 'Enforce single-threaded SQL queries', 'Trigger garbage collection'],
-            correctIndex: 1,
-            explanation: 'Lifecycle hooks manage async events like data fetching and subscription disposal.'
-          },
-          {
-            id: 2,
-            question: 'What is the mandatory VTU statutory attendance percentage required for SEE examination clearance?',
-            options: ['65%', '70%', '75%', '85%'],
-            correctIndex: 2,
-            explanation: 'A minimum of 75% attendance is required by VTU regulations to sit for semester end exams.'
-          }
-        ],
-        currentIdx: 0,
-        selectedOption: null,
-        score: 0,
-        showResult: false
-      });
+      setUploadSuccessToast(err?.message || 'Unable to generate quiz right now.');
     }
   };
 
-  if (loading || !classroom) {
+  if (loading) {
     return (
       <FrontendLayout>
         <div className="flex items-center justify-center py-20 text-slate-400 text-sm">
           <div className="flex items-center gap-3">
             <span className="w-5 h-5 border-2 border-[#00F0FF] border-t-transparent rounded-full animate-spin" />
-            <span>Loading Course Classroom & Stream...</span>
+            <span>Loading Course Classroom &amp; Stream...</span>
           </div>
+        </div>
+      </FrontendLayout>
+    );
+  }
+
+  if (loadError || !classroom) {
+    return (
+      <FrontendLayout>
+        <div className="p-8 rounded-2xl bg-[#FF0055]/10 border border-[#FF0055]/40 text-center space-y-3">
+          <div className="text-sm font-bold text-[#FF8A9E]">
+            {loadError || `Classroom ${id} not found in database.`}
+          </div>
+          <Link
+            to="/classroom"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-xs font-bold text-white hover:border-[#00F0FF]"
+          >
+            Back to Classrooms
+          </Link>
         </div>
       </FrontendLayout>
     );
@@ -523,7 +477,7 @@ export const ClassroomDetailPage = () => {
             }`}
           >
             <Users className="w-4 h-4" />
-            <span>People ({classroom.enrolledCount || 28})</span>
+            <span>{role === 'student' ? 'People (1 Enrolled)' : `People (${classroom.enrolledCount ?? classroom.enrolledStudents?.length ?? 0})`}</span>
           </button>
         </div>
 
@@ -555,7 +509,11 @@ export const ClassroomDetailPage = () => {
 
             {/* Stream Feed Cards */}
             <div className="space-y-4">
-              {(classroom.stream || []).map(post => (
+              {(classroom.stream || []).length === 0 ? (
+                <div className="p-8 rounded-2xl bg-[#0B1026] border border-[#1A234A] text-center text-xs text-slate-400">
+                  No announcements or materials have been posted in {classroom.code} yet.
+                </div>
+              ) : (classroom.stream || []).map(post => (
                 <div
                   key={post.id}
                   className="p-6 rounded-2xl bg-[#0B1026] border border-[#1A234A] space-y-4 shadow-glass"
@@ -877,21 +835,26 @@ export const ClassroomDetailPage = () => {
               </div>
             </div>
 
-            {/* Enrolled Students Roster */}
+            {/* Enrolled Students Roster (Isolated to own enrollment for Students) */}
             <div className="p-6 rounded-2xl bg-[#0B1026] border border-[#1A234A] space-y-4">
               <div className="flex items-center justify-between border-b border-[#1A234A] pb-3">
                 <h4 className="text-sm font-bold text-white">
-                  Classmates & Enrolled Cohort ({classroom.enrolledCount || 28})
+                  {role === 'student'
+                    ? 'Your Course Enrollment Verification'
+                    : `Classmates & Enrolled Cohort (${classroom.enrolledCount || classroom.enrolledStudents?.length || 52})`}
                 </h4>
-                <span className="text-xs font-mono text-slate-400">Semester 5 Section A (ISE)</span>
+                <span className="text-xs font-mono text-slate-400">Semester 5 Section A</span>
               </div>
 
               <div className="divide-y divide-[#1A234A]">
-                {(classroom.enrolledStudents || []).map(st => (
+                {(role === 'student'
+                  ? [{ id: currentStudent?.id || 'self', name: currentStudent?.name, identifier: currentStudent?.usn, email: currentStudent?.email }]
+                  : (classroom.enrolledStudents || [])
+                ).map(st => (
                   <div key={st.id || st.identifier} className="py-3 flex items-center justify-between">
                     <div className="flex items-center gap-3">
                       <div className="w-8 h-8 rounded-full bg-[#00F0FF]/15 text-[#00F0FF] border border-[#00F0FF]/30 flex items-center justify-center font-bold text-xs">
-                        {st.name.charAt(0)}
+                        {st.name ? st.name.charAt(0) : 'S'}
                       </div>
                       <div>
                         <div className="text-xs font-bold text-white">{st.name}</div>
@@ -985,6 +948,31 @@ export const ClassroomDetailPage = () => {
                   className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#00F0FF]"
                 />
               </div>
+
+              <div>
+                <label className="text-slate-400 block mb-1">Attach File (PDF / PPT / DOC / TXT)</label>
+                <input
+                  type="file"
+                  accept=".pdf,.ppt,.pptx,.doc,.docx,.txt"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0] || null;
+                    setSelectedFile(file);
+                    setUploadForm(prev => ({ ...prev, fileName: file ? file.name : '' }));
+                  }}
+                  className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-slate-300 text-xs file:mr-3 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-[#00F0FF]/15 file:text-[#00F0FF]"
+                />
+                {selectedFile && (
+                  <p className="text-[11px] text-[#00FF9D] mt-1 font-mono">
+                    Selected: {selectedFile.name} ({Math.round(selectedFile.size / 1024)} KB)
+                  </p>
+                )}
+              </div>
+
+              {uploadError && (
+                <div className="p-2.5 rounded-xl bg-[#FF0055]/15 border border-[#FF0055]/40 text-[#FF8A9E] text-xs font-semibold">
+                  {uploadError}
+                </div>
+              )}
 
               {/* Active Dual-Channel Reminder Checkbox */}
               <div className="p-3 rounded-xl bg-[#111836] border border-[#00F0FF]/30 flex items-center gap-3">
@@ -1264,7 +1252,7 @@ export const ClassroomDetailPage = () => {
                           : pdfAnalyzerModal.explanation}
                       </div>
                       <div className="p-3 rounded-xl bg-[#050814] border border-[#1A234A] text-[11px] text-slate-400 flex items-center justify-between">
-                        <span>Grounded in official 5th Sem ISE course material</span>
+                        <span>Grounded in official 5th Sem CSE course material</span>
                         <span className="font-mono text-[#00FF9D]">✓ Verified Multimodal Output</span>
                       </div>
                     </div>

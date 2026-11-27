@@ -7,6 +7,7 @@ import {
   createMaterial,
   addComment,
   createClassroom,
+  deleteClassroom,
   joinClassroom
 } from '../controllers/classroomController.js';
 import { protect, authorize } from '../middleware/authMiddleware.js';
@@ -28,6 +29,7 @@ const upload = multer({ storage, limits: { fileSize: 25 * 1024 * 1024 } }); // 2
 
 router.get('/', protect, getClassrooms);
 router.post('/', protect, authorize('ADMIN', 'TEACHER'), createClassroom);
+router.delete('/:id', protect, authorize('ADMIN'), deleteClassroom);
 router.post('/join', protect, joinClassroom);
 router.get('/:id', protect, getClassroomById);
 router.post('/:id/materials', protect, authorize('ADMIN', 'TEACHER'), upload.single('file'), createMaterial);

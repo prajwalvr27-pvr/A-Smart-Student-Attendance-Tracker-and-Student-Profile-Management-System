@@ -20,6 +20,7 @@ model User {
   phone              String?
   skills             String?              // Comma-separated or JSON string
   achievements       String?              // Comma-separated or JSON string
+  activities         String?              // JSON string of student activities timeline
   gmailAlertsEnabled Boolean              @default(true)
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt
@@ -102,16 +103,27 @@ model AcademicMark {
   id                 String               @id @default(uuid())
   studentId          String
   classroomId        String
-  cie1               Float                @default(0) // Out of 50
-  cie2               Float                @default(0) // Out of 50
-  cie3               Float                @default(0) // Out of 50
-  assignmentMarks    Float                @default(0) // Out of 20
-  internalTotal      Float                @default(0) // CIE average + Assignment (out of 50)
+  unitTest1          Float                @default(0) // 1st Assignment Test / Unit Test out of 25
+  unitTest2          Float                @default(0) // 2nd Assignment Test / Unit Test out of 25
+  assignTest1        Float                @default(0) // 1st Assignment Test out of 25
+  ia1                Float                @default(0) // 1st IA out of 25
+  assignTest2        Float                @default(0) // 2nd Assignment Test out of 25
+  ia2                Float                @default(0) // 2nd IA out of 25
+  labMarks           Float                @default(0) // Lab marks out of 50 (if applicable)
+  assignSum          Float                @default(0) // Sum of 2 Assignment Tests out of 50
+  iaSum              Float                @default(0) // Sum of 2 IAs out of 50
+  bothAvg            Float                @default(0) // Average of both sums out of 50 (min 20/50)
+  isEligible         Boolean              @default(true) // Eligible for Tests & External Exam
+  cie1               Float                @default(0) // Legacy IA Test 1 out of 50
+  cie2               Float                @default(0) // Legacy IA Test 2 out of 50
+  cie3               Float                @default(0) // Legacy IA Test 3 out of 50
+  assignmentMarks    Float                @default(0) // Legacy Assignment out of 20
+  internalTotal      Float                @default(0) // Final Total Internal out of 50
   seeMarks           Float                @default(0) // Out of 100
   totalMarks         Float                @default(0) // Out of 100
   grade              String               @default("O") // O, A+, A, B+, B, C, F
   gradePoint         Int                  @default(10) // 0 to 10
-  semester           Int                  @default(6)
+  semester           Int                  @default(5)
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt
 

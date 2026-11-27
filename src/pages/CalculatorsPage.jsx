@@ -6,15 +6,15 @@ import { SgpaCgpaCalculator } from '../components/calculators/SgpaCgpaCalculator
 import { useApp } from '../context/AppContext';
 
 export const CalculatorsPage = () => {
-  const { currentStudent } = useApp();
+  const { currentStudent, subjects } = useApp();
   const [activeTab, setActiveTab] = useState('attendance'); // 'attendance' | 'sgpa'
 
   const totalClasses = currentStudent
-    ? Object.values(currentStudent.attendance || {}).reduce((acc, a) => acc + a.total, 0)
-    : 40;
+    ? Object.values(currentStudent.attendance || {}).reduce((acc, a) => acc + (a.total || 0), 0)
+    : 0;
   const attendedClasses = currentStudent
-    ? Object.values(currentStudent.attendance || {}).reduce((acc, a) => acc + a.attended, 0)
-    : 35;
+    ? Object.values(currentStudent.attendance || {}).reduce((acc, a) => acc + (a.attended || 0), 0)
+    : 0;
 
   return (
     <FrontendLayout>
@@ -73,7 +73,25 @@ export const CalculatorsPage = () => {
             initialTarget={75}
           />
         ) : (
-          <SgpaCgpaCalculator />
+          <SgpaCgpaCalculator
+            key={currentStudent?.usn || 'default'}
+            initialSubjects={
+              subjects?.length
+                ? subjects.map(sub => {
+                    const m = currentStudent?.marks?.[sub.code] || {};
+                    return {
+                      code: sub.code,
+                      name: sub.name,
+                      credits: sub.credits ?? 3,
+                      cie1: m.cie1 ?? 0,
+                      cie2: m.cie2 ?? 0,
+                      assignment: m.assignment ?? 0,
+                      see: m.see ?? 0
+                    };
+                  })
+                : []
+            }
+          />
         )}
 
       </div>

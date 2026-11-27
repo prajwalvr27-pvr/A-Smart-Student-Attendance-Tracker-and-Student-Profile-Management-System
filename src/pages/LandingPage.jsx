@@ -24,16 +24,19 @@ import {
 } from 'lucide-react';
 import { Navbar } from '../components/layout/Navbar';
 import { NeonGridBackground } from '../components/common/NeonGridBackground';
+import { useApp } from '../context/AppContext';
 
 export const LandingPage = () => {
   const navigate = useNavigate();
+  const { isAuthenticated, authRole, currentStudent, students, subjects, teachers, logout } = useApp();
+  const isStudentLoggedIn = isAuthenticated && authRole === 'student';
 
   // Active step in the visual interactive pipeline
   const [activePipelineStep, setActivePipelineStep] = useState(0);
 
-  // Interactive Live Attendance Risk Simulator State
-  const [simAttended, setSimAttended] = useState(33);
-  const [simTotal, setSimTotal] = useState(40);
+  // Interactive Live Attendance Risk Simulator State (starts cleanly at 0 unless adjusted)
+  const [simAttended, setSimAttended] = useState(0);
+  const [simTotal, setSimTotal] = useState(0);
 
   const simPercentage = simTotal > 0 ? Number(((simAttended / simTotal) * 100).toFixed(1)) : 0;
   const simShortageClasses = Math.max(0, Math.ceil((0.75 * simTotal - simAttended) / 0.25));
@@ -132,20 +135,22 @@ export const LandingPage = () => {
           {/* Hero Action Buttons */}
           <div className="flex flex-wrap items-center justify-center gap-4 pt-4">
             <Link
-              to="/dashboard"
+              to={isAuthenticated ? '/dashboard' : '/login'}
               className="relative inline-flex items-center gap-2.5 px-8 py-4 rounded-2xl text-sm font-bold text-[#050814] bg-[#00F0FF] hover:bg-[#3af4ff] shadow-neon-cyan hover:shadow-neon-cyan-lg transition-all duration-300 transform hover:-translate-y-1"
             >
-              <span>Launch Interactive Dashboard</span>
+              <span>{isStudentLoggedIn ? 'Open My Student Dashboard' : 'Launch Interactive Dashboard'}</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
 
-            <Link
-              to="/login"
-              className="inline-flex items-center gap-2 px-7 py-4 rounded-2xl text-sm font-bold text-white bg-[#0B1026] hover:bg-[#111836] border border-[#1A234A] hover:border-[#00F0FF]/50 shadow-glass transition-all duration-300"
-            >
-              <Lock className="w-4 h-4 text-[#00FF9D]" />
-              <span>Role Access Portals</span>
-            </Link>
+            {!isStudentLoggedIn && (
+              <Link
+                to="/login"
+                className="inline-flex items-center gap-2 px-7 py-4 rounded-2xl text-sm font-bold text-white bg-[#0B1026] hover:bg-[#111836] border border-[#1A234A] hover:border-[#00F0FF]/50 shadow-glass transition-all duration-300"
+              >
+                <Lock className="w-4 h-4 text-[#00FF9D]" />
+                <span>Role Access Portals</span>
+              </Link>
+            )}
 
             <a
               href="#simulator"
@@ -296,23 +301,54 @@ export const LandingPage = () => {
         </section>
 
         {/* ======================================================== */}
-        {/* 3 INTERACTIVE ROLE ENTRY CARDS                           */}
+        {/* ROLE ENTRY SECTION (ONLY STUDENT DETAILS WHEN LOGGED IN) */}
         {/* ======================================================== */}
         <section id="roles" className="space-y-8">
-          
-          <div className="text-center space-y-3">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-bold bg-[#B026FF]/10 text-[#B026FF] border border-[#B026FF]/30">
-              <Layers className="w-3.5 h-3.5" /> Role-Based Access Control (RBAC)
+          {isStudentLoggedIn ? (
+            <div className="max-w-2xl mx-auto p-8 rounded-3xl bg-[#0B1026] border border-[#00F0FF]/50 shadow-neon-cyan space-y-5 text-center">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-mono font-bold bg-[#00F0FF]/15 text-[#00F0FF] border border-[#00F0FF]/30">
+                <UserCheck className="w-4 h-4" /> Authenticated Student Session
+              </div>
+              <div>
+                <h2 className="text-2xl font-black text-white">{currentStudent?.name}</h2>
+                <p className="text-xs font-mono text-[#00F0FF] mt-1">
+                  {currentStudent?.usn} • {currentStudent?.email}
+                </p>
+              </div>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                You are signed in as a student. Only your personal profile, attendance records, activities, and test/IA marks (with SGPA &amp; CGPA) are enabled.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                <button
+                  onClick={() => navigate('/dashboard')}
+                  className="px-6 py-3 rounded-xl text-xs font-bold bg-[#00F0FF] text-[#050814] shadow-neon-cyan hover:bg-[#3bf4ff] transition-all flex items-center gap-2"
+                >
+                  <span>Go to My Student Dashboard</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => { logout(); navigate('/login'); }}
+                  className="px-5 py-3 rounded-xl text-xs font-bold bg-[#111836] text-[#FF0055] border border-[#FF0055]/40 hover:bg-[#FF0055]/10 transition-all"
+                >
+                  Logout to Switch Account
+                </button>
+              </div>
             </div>
-            <h2 className="text-3xl font-black text-white tracking-tight">
-              Three Dedicated Institutional Gateways
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-400 max-w-2xl mx-auto">
-              Select any role card below to test its dedicated dashboard features and permissions.
-            </p>
-          </div>
+          ) : (
+            <>
+              <div className="text-center space-y-3">
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-bold bg-[#B026FF]/10 text-[#B026FF] border border-[#B026FF]/30">
+                  <Layers className="w-3.5 h-3.5" /> Role-Based Access Control (RBAC)
+                </div>
+                <h2 className="text-3xl font-black text-white tracking-tight">
+                  Three Dedicated Institutional Gateways
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-400 max-w-2xl mx-auto">
+                  Select any role card below to test its dedicated dashboard features and permissions.
+                </p>
+              </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             
             {/* Card 1: Admin Portal */}
             <div
@@ -453,6 +489,8 @@ export const LandingPage = () => {
             </div>
 
           </div>
+            </>
+          )}
 
         </section>
 
@@ -496,7 +534,7 @@ export const LandingPage = () => {
                 </div>
                 <input
                   type="range"
-                  min="20"
+                  min="0"
                   max="60"
                   value={simTotal}
                   onChange={(e) => {
@@ -515,7 +553,7 @@ export const LandingPage = () => {
                 </div>
                 <input
                   type="range"
-                  min="10"
+                  min="0"
                   max={simTotal}
                   value={simAttended}
                   onChange={(e) => setSimAttended(Number(e.target.value))}
@@ -550,7 +588,9 @@ export const LandingPage = () => {
 
             {/* Right Live Visual Feedback */}
             <div className={`p-6 rounded-2xl border transition-all ${
-              simPercentage < 75
+              simTotal === 0
+                ? 'bg-[#111836] border-[#1A234A]'
+                : simPercentage < 75
                 ? 'bg-[#FF0055]/10 border-[#FF0055] shadow-neon-crimson'
                 : simPercentage < 85
                 ? 'bg-[#FFB800]/10 border-[#FFB800]/50 shadow-[0_0_20px_rgba(255,184,0,0.2)]'
@@ -559,19 +599,23 @@ export const LandingPage = () => {
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <span className={`px-2.5 py-0.5 rounded-full text-xs font-mono font-bold ${
-                    simPercentage < 75
+                    simTotal === 0
+                      ? 'bg-[#0B1026] text-slate-400 border border-[#1A234A]'
+                      : simPercentage < 75
                       ? 'bg-[#FF0055] text-white'
                       : simPercentage < 85
                       ? 'bg-[#FFB800] text-[#050814]'
                       : 'bg-[#00FF9D] text-[#050814]'
                   }`}>
-                    {simPercentage < 75 ? 'STATUS: CRITICAL SHORTAGE' : simPercentage < 85 ? 'STATUS: WARNING BUFFER' : 'STATUS: EXCELLENT / ELIGIBLE'}
+                    {simTotal === 0 ? 'STATUS: READY TO SIMULATE' : simPercentage < 75 ? 'STATUS: CRITICAL SHORTAGE' : simPercentage < 85 ? 'STATUS: WARNING BUFFER' : 'STATUS: EXCELLENT / ELIGIBLE'}
                   </span>
                   <span className="text-xs font-mono text-slate-300">Cutoff: 75%</span>
                 </div>
 
                 <h4 className="text-base font-bold text-white">
-                  {simPercentage < 75
+                  {simTotal === 0
+                    ? 'Adjust sliders or click a preset scenario'
+                    : simPercentage < 75
                     ? 'Examination Barring Notice Triggered'
                     : simPercentage < 85
                     ? 'Eligible, but within short-miss margin'
@@ -579,7 +623,9 @@ export const LandingPage = () => {
                 </h4>
 
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  {simPercentage < 75
+                  {simTotal === 0
+                    ? 'Start with zero sessions and slide Total / Attended lectures to test VTU 75% statutory eligibility thresholds.'
+                    : simPercentage < 75
                     ? `Student has missed ${simTotal - simAttended} classes. Current attendance is below the mandatory threshold. To regain 75% eligibility, student must attend next ${simShortageClasses} consecutive sessions without a single absence.`
                     : simPercentage < 85
                     ? 'Student is above 75%, but missing more than 2 upcoming classes will breach the critical shortage line.'
@@ -694,20 +740,20 @@ export const LandingPage = () => {
           </h2>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-6 pt-4">
             <div>
-              <div className="text-3xl sm:text-4xl font-black font-mono text-[#00F0FF]">2,480+</div>
-              <div className="text-xs text-slate-400 mt-1 font-semibold">Active Student Cohort</div>
+              <div className="text-3xl sm:text-4xl font-black font-mono text-[#00F0FF]">{students.length}</div>
+              <div className="text-xs text-slate-400 mt-1 font-semibold">Registered Students</div>
             </div>
             <div>
-              <div className="text-3xl sm:text-4xl font-black font-mono text-[#00FF9D]">100%</div>
-              <div className="text-xs text-slate-400 mt-1 font-semibold">Autonomous Compliance</div>
+              <div className="text-3xl sm:text-4xl font-black font-mono text-[#00FF9D]">{subjects.length}</div>
+              <div className="text-xs text-slate-400 mt-1 font-semibold">Sem 5 CSE Courses</div>
             </div>
             <div>
-              <div className="text-3xl sm:text-4xl font-black font-mono text-[#B026FF]">140+</div>
+              <div className="text-3xl sm:text-4xl font-black font-mono text-[#B026FF]">{teachers.length}</div>
               <div className="text-xs text-slate-400 mt-1 font-semibold">Faculty Mentors</div>
             </div>
             <div>
-              <div className="text-3xl sm:text-4xl font-black font-mono text-[#FFB800]">12 ms</div>
-              <div className="text-xs text-slate-400 mt-1 font-semibold">Database Pulse Latency</div>
+              <div className="text-3xl sm:text-4xl font-black font-mono text-[#FFB800]">SQLite</div>
+              <div className="text-xs text-slate-400 mt-1 font-semibold">Unified DB Sync</div>
             </div>
           </div>
         </section>
@@ -722,7 +768,9 @@ export const LandingPage = () => {
           </div>
           <div className="flex items-center gap-4 text-slate-400">
             <Link to="/dashboard" className="hover:text-[#00F0FF] transition-colors">Dashboard</Link>
-            <Link to="/login" className="hover:text-[#00FF9D] transition-colors">Login Portal</Link>
+            {!isStudentLoggedIn && (
+              <Link to="/login" className="hover:text-[#00FF9D] transition-colors">Login Portal</Link>
+            )}
             <a href="#pipeline" className="hover:text-white transition-colors">Pipeline</a>
           </div>
         </footer>

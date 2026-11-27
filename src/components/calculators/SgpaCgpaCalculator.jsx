@@ -3,16 +3,10 @@ import { Award, Calculator, TrendingUp, Sparkles, Plus, Trash2, RotateCcw } from
 import { computeGrade } from './gradeHelper';
 
 export const SgpaCgpaCalculator = ({ initialSubjects = null }) => {
-  const defaultCourses = initialSubjects || [
-    { code: '21IS51', name: 'Software Engineering & Architecture', credits: 4, cie1: 46, cie2: 48, assignment: 19, see: 88 },
-    { code: '21IS52', name: 'Computer Networks & Protocols', credits: 4, cie1: 44, cie2: 45, assignment: 18, see: 84 },
-    { code: '21IS53', name: 'Database Management Systems', credits: 4, cie1: 42, cie2: 45, assignment: 18, see: 82 },
-    { code: '21IS54', name: 'Information Security & Cryptography', credits: 3, cie1: 40, cie2: 42, assignment: 17, see: 78 },
-    { code: '21ISL56', name: 'DBMS & Networks Laboratory', credits: 2, cie1: 48, cie2: 49, assignment: 20, see: 95 }
-  ];
+  const defaultCourses = initialSubjects || [];
 
   const [courseList, setCourseList] = useState(defaultCourses);
-  const [previousSgpas, setPreviousSgpas] = useState([8.90, 9.10, 9.05, 9.20]); // Sem 1 to 4
+  const [previousSgpas, setPreviousSgpas] = useState([]); // Prior completed semesters
 
   // Compute marks & grade points per course
   const processedCourses = courseList.map(c => {
@@ -70,7 +64,7 @@ export const SgpaCgpaCalculator = ({ initialSubjects = null }) => {
   const handleAddCourse = () => {
     setCourseList(prev => [
       ...prev,
-      { code: `21IS5${prev.length + 1}`, name: 'Professional Elective', credits: 3, cie1: 40, cie2: 40, assignment: 16, see: 75 }
+      { code: `BCS5${prev.length + 1}X`, name: 'Elective / Custom Course', credits: 3, cie1: 0, cie2: 0, assignment: 0, see: 0 }
     ]);
   };
 

@@ -130,7 +130,7 @@ export class AIService {
     const studentName = student?.name || 'Student';
     const usn = student?.identifier || student?.usn || 'USN-N/A';
     const subName = subject?.name || 'Course Subject';
-    const subCode = subject?.code || '21IS5X';
+    const subCode = subject?.code || 'BCS501';
 
     const cie1 = marks?.cie1 ?? 0;
     const cie2 = marks?.cie2 ?? 0;
@@ -138,20 +138,20 @@ export class AIService {
     const assignment = marks?.assignmentMarks ?? marks?.assignment ?? 0;
     const internalTotal = marks?.internalTotal ?? Math.round((cie1 + cie2) / 2 * 0.6 + assignment);
 
-    const attPct = attendance?.percentage ?? 85;
+    const attPct = attendance?.percentage ?? 0;
     const attAttended = attendance?.attended ?? 0;
     const attTotal = attendance?.total ?? 0;
 
     const isLowCie = (cie1 < 25) || (cie2 < 25) || (internalTotal < 25);
     const isLowAssignment = assignment < 10;
-    const isAttendanceShortage = attPct < 75;
+    const isAttendanceShortage = attTotal > 0 && attPct < 75;
 
-    const systemPrompt = `You are an expert Academic Counselor and VTU Engineering Professor for the 5th Semester Information Science & Engineering (ISE) Department. 
+    const systemPrompt = `You are an expert Academic Counselor and VTU Engineering Professor for the 5th Semester Computer Science & Engineering (CSE) Department. 
 Generate a comprehensive, formal, yet encouraging Academic Diagnostic Warning and Personalized Improvement Study Plan for a student facing marks or attendance challenges. Format output with clean, structured bullet points.`;
 
     const userPrompt = `
 Generate a formal academic recovery plan for:
-Student: ${studentName} (USN: ${usn}, 5th Sem ISE)
+Student: ${studentName} (USN: ${usn}, 5th Sem CSE)
 Course: ${subCode} - ${subName}
 
 Current Academic Standing:
@@ -180,7 +180,7 @@ Requirements in your response:
     if (!planText) {
       planText = `
 ### 🚨 Formal Academic Advisory & Recovery Plan: ${subCode} (${subName})
-**Issued to:** ${studentName} (${usn}) | Dept. of ISE (5th Semester)
+**Issued to:** ${studentName} (${usn}) | Dept. of CSE (5th Semester)
 
 #### 1. Performance Diagnostic
 • **Attendance Standing:** ${attPct}% (${attAttended}/${attTotal} sessions). ${isAttendanceShortage ? 'CRITICAL SHORTAGE: Below mandatory 75% VTU cutoff.' : 'Standing is currently above cutoff.'}
@@ -272,7 +272,7 @@ ${isLowAssignment ? '• Assignment Alert: Incomplete or low assignment marks. D
       base64Pdf = resolvedBuffer.toString('base64');
     }
 
-    const systemInstruction = `You are a Principal Academic AI Assistant and VTU Engineering Professor specializing in 5th Semester Information Science & Engineering curriculum.
+    const systemInstruction = `You are a Principal Academic AI Assistant and VTU Engineering Professor specializing in 5th Semester Computer Science & Engineering curriculum.
 Analyze the provided course PDF note thoroughly and deliver a structured, comprehensive educational explanation.
 Always provide high-value, precise academic output.`;
 
@@ -335,7 +335,7 @@ Provide 5 examination-style practice questions (mix of conceptual, analytical, a
       } else {
         explanationText = `
 ### 1. OVERALL EXECUTIVE SUMMARY
-This document covers comprehensive engineering foundations for **${topicName}** in the 5th Semester ISE curriculum. It provides in-depth coverage of theoretical models, design patterns, lifecycle workflows, and architectural best practices required for both university examinations and industry applications.
+This document covers comprehensive engineering foundations for **${topicName}** in the 5th Semester CSE curriculum. It provides in-depth coverage of theoretical models, design patterns, lifecycle workflows, and architectural best practices required for both university examinations and industry applications.
 
 ### 2. TOPIC-BY-TOPIC & CONCEPT BREAKDOWN
 • **Unit Architecture & Core Principles:** Introduction to system modules, functional dependencies, and interface contracts.
@@ -384,8 +384,8 @@ This document covers comprehensive engineering foundations for **${topicName}** 
     const lower = cleanMsg.toLowerCase();
     const role = (user?.role || 'STUDENT').toUpperCase();
     const studentName = user?.name || 'Student';
-    const overallAtt = context.overallAttendance ?? 88.8;
-    const sgpa = context.sgpa ?? 9.24;
+    const overallAtt = context.overallAttendance ?? 0;
+    const sgpa = context.sgpa ?? 0;
 
     // ==============================================================
     // A. TEACHER & ADMIN ACTIONS
@@ -407,7 +407,7 @@ This document covers comprehensive engineering foundations for **${topicName}** 
 
         return {
           reply: `⚡ **AI Academic Auto-Mailer Executed Successfully!**
-• **Cohort Scanned:** ${notifyResult.totalScanned} student(s) across 5th Sem ISE.
+• **Cohort Scanned:** ${notifyResult.totalScanned} student(s) across 5th Sem CSE.
 • **Alerted Students:** ${notifyResult.alertedCount} student(s) identified with low CIE/Assignment marks (<50%) or attendance <75%.
 • **Gmail & In-App Status:** Dispatched personalized AI improvement roadmaps and marks scorecards to their registered **Gmail** accounts and In-App notification drawers.
 • **Faculty Report:** Consolidated audit sent to your faculty portal and email.`,
@@ -438,17 +438,18 @@ This document covers comprehensive engineering foundations for **${topicName}** 
         for (const st of atRiskStudents) {
           const totalAtt = st.attendanceRecords.length;
           const attendedAtt = st.attendanceRecords.filter(r => r.status === 'PRESENT').length;
-          const attPct = totalAtt > 0 ? Number(((attendedAtt / totalAtt) * 100).toFixed(1)) : 88.8;
+          const attPct = totalAtt > 0 ? Number(((attendedAtt / totalAtt) * 100).toFixed(1)) : 0;
 
-          const lowMarks = st.academicMarks.filter(m => m.cie1 < 25 || m.cie2 < 25 || m.assignmentMarks < 10 || m.totalMarks < 50);
+          const lowMarks = st.academicMarks.filter(m => !m.isEligible || m.bothAvg < 20 || m.totalMarks < 50);
 
-          if (attPct < 75 || lowMarks.length > 0) {
+          if ((totalAtt > 0 && attPct < 75) || lowMarks.length > 0) {
             flagged.push({
               name: st.name,
               usn: st.identifier,
               phone: st.phone || 'N/A',
               email: st.email,
-              attPct,
+              attPct: totalAtt > 0 ? `${attPct}%` : 'No Sessions',
+              rawAttPct: attPct,
               weakCount: lowMarks.length,
               subjects: lowMarks.map(m => m.classroom?.code || 'Course').join(', ')
             });
@@ -457,13 +458,13 @@ This document covers comprehensive engineering foundations for **${topicName}** 
 
         if (flagged.length === 0) {
           return {
-            reply: `✅ **Institutional Audit:** Excellent news! No students in the 5th Semester ISE cohort currently have critical attendance shortage (<75%) or failing internal marks.`,
+            reply: `✅ **Institutional Audit:** Zero students flagged with <75% attendance shortage or low internal marks.`,
             category: 'TEACHER_QUERY'
           };
         }
 
         const studentListText = flagged.map(s => 
-          `• **${s.name}** (${s.usn}) — Attendance: **${s.attPct}%** ${s.attPct < 75 ? '🚨' : ''} | Low Marks: ${s.weakCount > 0 ? `⚠️ in ${s.subjects}` : 'None'} | 📞 ${s.phone}`
+          `• **${s.name}** (${s.usn}) — Attendance: **${s.attPct}** ${s.rawAttPct > 0 && s.rawAttPct < 75 ? '🚨' : ''} | Low Marks: ${s.weakCount > 0 ? `⚠️ in ${s.subjects}` : 'None'} | 📧 ${s.email}`
         ).join('\n');
 
         return {
@@ -491,7 +492,13 @@ ${studentListText}
         lower.includes('send scorecard')
       ) {
         const studentRecord = await prisma.user.findFirst({
-          where: { OR: [{ id: user.id }, { identifier: user.identifier || '1MS21IS001' }] },
+          where: {
+            OR: [
+              { id: user.id || '' },
+              { identifier: (user.identifier || '4SU24CS001').toUpperCase() },
+              { email: (user.email || user.identifier || '').toLowerCase() }
+            ]
+          },
           include: {
             attendanceRecords: { include: { classroom: true } },
             academicMarks: { include: { classroom: true } }
@@ -501,9 +508,9 @@ ${studentListText}
         if (studentRecord && studentRecord.email) {
           const totalAtt = studentRecord.attendanceRecords.length;
           const attendedAtt = studentRecord.attendanceRecords.filter(r => r.status === 'PRESENT').length;
-          const attPct = totalAtt > 0 ? Number(((attendedAtt / totalAtt) * 100).toFixed(1)) : 88.8;
+          const attPct = totalAtt > 0 ? Number(((attendedAtt / totalAtt) * 100).toFixed(1)) : 0;
 
-          const emailSubject = `📊 [Official Scorecard] 5th Sem ISE Marks & Attendance Dossier for ${studentRecord.name}`;
+          const emailSubject = `📊 [Official Scorecard] 5th Sem CSE Marks & Attendance Dossier for ${studentRecord.name}`;
           const emailHtml = `
             <div style="font-family: Arial, sans-serif; background: #050814; color: #FFFFFF; padding: 24px; border-radius: 16px; border: 2px solid #00F0FF;">
               <h2 style="color: #00F0FF; margin-top: 0;">Smart Student Tracker • Official Academic Dossier</h2>
@@ -513,7 +520,7 @@ ${studentListText}
               <div style="background: #0B1026; padding: 16px; border-radius: 12px; border: 1px solid #1A234A; margin: 16px 0;">
                 <p style="margin: 4px 0;">📊 <strong>Cumulative Attendance:</strong> ${attendedAtt}/${totalAtt} sessions (${attPct}%)</p>
                 <p style="margin: 4px 0;">🎯 <strong>Current SGPA:</strong> ${sgpa}</p>
-                <p style="margin: 4px 0;">🏫 <strong>Department:</strong> 5th Sem Information Science & Engineering (ISE)</p>
+                <p style="margin: 4px 0;">🏫 <strong>Department:</strong> 5th Sem Computer Science & Engineering (CSE)</p>
               </div>
 
               <h3 style="color: #00FF9D; margin-top: 20px;">Continuous Internal Evaluation (CIE) Marks</h3>
@@ -557,7 +564,7 @@ ${studentListText}
           });
 
           return {
-            reply: `📧 **Scorecard Dispatched!** I have sent your complete 5th Semester ISE Marks Dossier & Attendance Telemetry directly to your **Gmail** (**${studentRecord.email}**)${studentRecord.phone ? ` and mobile SMS (**${studentRecord.phone}**)` : ''}.`,
+            reply: `📧 **Scorecard Dispatched!** I have sent your complete 5th Semester CSE Marks Dossier & Attendance Telemetry directly to your **Gmail** (**${studentRecord.email}**)${studentRecord.phone ? ` and mobile SMS (**${studentRecord.phone}**)` : ''}.`,
             category: 'SCORECARD_DISPATCHED'
           };
         }
@@ -578,7 +585,7 @@ Your current SGPA is **${sgpa}**. Under the VTU Autonomous 10-point credit gradi
 • To hit a **9.0+ SGPA (Grade Point ≥ 9 / O & A+ Grades)**:
   - Internal Assessment Target: Maintain an average CIE score of **43+/50** (CIE 1 & 2 best-of-two + Assignment).
   - SEE Examination Target: Score **78+/100** in Theory Semester End Exams.
-  - Practical Lab Target: Score **46+/50** in laboratory exams (21ISL56).
+  - Practical Lab Target: Score **46+/50** in laboratory exams (BAIL504).
 • To hit an **8.5 SGPA**:
   - Maintain a CIE average of **38/50** and score **68+/100** in the Semester End Exams.
 Open the **SGPA What-If Simulator** in the Calculators tab to model exact subject grade weights!`,
@@ -623,7 +630,7 @@ You **cannot afford to miss any classes**. Missing even a single class will caus
         return {
           reply: `📑 **Classroom PDF Note Explainer:**
 I can analyze any classroom note directly using multimodal Gemini 2.5 Flash!
-Simply navigate to the **Smart Classroom & Notes Hub** (` + `/classroom` + `), open any course (e.g. 21IS51, 21IS52, 21IS53), and click **"✨ AI Analyze & Explain Full PDF"** on any note card. I will read every page, formula, and diagram to generate:
+Simply navigate to the **Smart Classroom & Notes Hub** (` + `/classroom` + `), open any course (e.g. BCS501, BCS502, BCS503, BAIL504, BCS515B, BIS586, BRMK557, BCS508), and click **"✨ AI Analyze & Explain Full PDF"** on any note card. I will read every page, formula, and diagram to generate:
 1. Executive Summary
 2. Concept Breakdown
 3. Exam High-Yield Points
@@ -638,16 +645,18 @@ Simply navigate to the **Smart Classroom & Notes Hub** (` + `/classroom` + `), o
     // C. GENERAL GEMINI ACADEMIC COPILOT RESPONSE
     // ==============================================================
     const systemPrompt = `You are the Smart Academic AI Copilot for "Smart Student Tracker with Intelligent Attendance Management And Comprehensive Academic Profile System" at an autonomous engineering college affiliated with VTU.
-The student/user is in the 5th Semester, Information Science & Engineering (ISE) Department.
+The student/user is in the 5th Semester, Computer Science & Engineering (CSE) Department.
 Subjects include:
-- 21IS51: Software Engineering & Architecture
-- 21IS52: Computer Networks & Layered Protocols
-- 21IS53: Database Management Systems & Modeling
-- 21IS54: Full Stack Web Development
-- 21IS55: Cloud Computing & Distributed Systems
-- 21ISL56: Database & Networks Laboratory
+- BCS501: Software Engineering & Project Management (4 Credits)
+- BCS502: Computer Networks (4 Credits)
+- BCS503: Theory of Computation (4 Credits)
+- BAIL504: Data Visualization Lab (1 Credit)
+- BCS515B: Artificial Intelligence (3 Credits)
+- BIS586: Mini Project (2 Credits)
+- BRMK557: Research Methodology and IPR (3 Credits)
+- BCS508: Environmental Studies and E-waste Management (1 Credit)
 
-User Name: ${studentName} (${user?.identifier || '1MS21IS001'})
+User Name: ${studentName} (${user?.identifier || '4SU24CS001'})
 User Role: ${role}
 Current Attendance: ${overallAtt}%
 Current SGPA: ${sgpa}
@@ -723,19 +732,19 @@ Here is what you can ask me:
         const subAttRecords = cr.attendanceRecords.filter(r => r.studentId === st.id);
         const subTotal = subAttRecords.length;
         const subAttended = subAttRecords.filter(r => r.status === 'PRESENT').length;
-        const subAttPct = subTotal > 0 ? Number(((subAttended / subTotal) * 100).toFixed(1)) : 88.8;
+        const subAttPct = subTotal > 0 ? Number(((subAttended / subTotal) * 100).toFixed(1)) : 0;
 
-        // Marks in this subject
+        // Marks in this subject (skip low-marks check if no marks have been entered yet)
         const mark = cr.academicMarks.find(m => m.studentId === st.id);
-        const cie1 = mark?.cie1 ?? 40;
-        const cie2 = mark?.cie2 ?? 40;
+        const cie1 = mark?.cie1 ?? 0;
+        const cie2 = mark?.cie2 ?? 0;
         const cie3 = mark?.cie3 ?? cie2;
-        const ass = mark?.assignmentMarks ?? 18;
-        const internalTotal = mark?.internalTotal ?? 42;
+        const ass = mark?.assignmentMarks ?? 0;
+        const internalTotal = mark?.internalTotal ?? 0;
 
-        const isLowCie = (cie1 < 25) || (cie2 < 25) || (internalTotal < 25);
-        const isLowAss = ass < 10;
-        const isShortage = subAttPct < 75;
+        const isLowCie = Boolean(mark) && ((mark.iaAvg ?? (cie1 + cie2) / 4) < 10 || (mark.bothAvg ?? internalTotal) < 20);
+        const isLowAss = Boolean(mark) && (mark.assignAvg !== undefined ? mark.assignAvg < 10 : ass < 10);
+        const isShortage = subTotal > 0 && subAttPct < 75;
 
         if (isShortage || isLowCie || isLowAss) {
           alertedCount++;
@@ -851,7 +860,7 @@ Here is what you can ask me:
    */
   async generateQuiz({ subjectCode, topic = 'General' }) {
     const quizzesByCode = {
-      '21IS51': [
+      'BCS501': [
         {
           id: 1,
           question: 'In Software Engineering, what is the primary purpose of an SRS (Software Requirements Specification)?',
@@ -895,7 +904,7 @@ Here is what you can ask me:
       ]
     };
 
-    const questions = quizzesByCode[subjectCode] || quizzesByCode['21IS51'];
+    const questions = quizzesByCode[subjectCode] || quizzesByCode['BCS501'];
 
     return {
       subjectCode,
@@ -910,10 +919,10 @@ Here is what you can ask me:
    */
   async generateRiskAnalysis(students = []) {
     const atRiskList = students
-      .filter(s => s.overallAttendance < 75 || s.sgpa < 7.0)
+      .filter(s => (s.totalClasses > 0 && s.overallAttendance < 75) || (s.hasMarksData && s.sgpa < 7.0))
       .map(s => {
-        const attShortage = s.overallAttendance < 75;
-        const marksShortage = s.sgpa < 7.0;
+        const attShortage = s.totalClasses > 0 && s.overallAttendance < 75;
+        const marksShortage = s.hasMarksData && s.sgpa < 7.0;
 
         let riskLevel = 'MODERATE';
         let recoveryStrategy = '';

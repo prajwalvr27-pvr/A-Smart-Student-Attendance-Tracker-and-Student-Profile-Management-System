@@ -60,16 +60,31 @@ export const markAttendance = asyncHandler(async (req, res) => {
     });
 
     if (student) {
-      const rec = await prisma.attendanceRecord.create({
-        data: {
+      const targetStatus = item.status || 'PRESENT';
+      const existingRec = await prisma.attendanceRecord.findFirst({
+        where: {
           studentId: student.id,
           classroomId: classroom.id,
           date: sessionDate,
-          session,
-          status: item.status || 'PRESENT',
-          markedById: req.user.id
+          session
         }
       });
+
+      const rec = existingRec
+        ? await prisma.attendanceRecord.update({
+            where: { id: existingRec.id },
+            data: { status: targetStatus, markedById: req.user.id }
+          })
+        : await prisma.attendanceRecord.create({
+            data: {
+              studentId: student.id,
+              classroomId: classroom.id,
+              date: sessionDate,
+              session,
+              status: targetStatus,
+              markedById: req.user.id
+            }
+          });
       records.push(rec);
 
       // Compute updated attendance for this student in this subject
@@ -490,18 +505,25 @@ export const scanSubjectShortages = asyncHandler(async (req, res) => {
 
 // @desc    Get detailed student attendance telemetry
 // @route   GET /api/attendance/student/:studentId?
-// @access  Private
+// @access  Private (Students can strictly ONLY access their own attendance)
 export const getStudentAttendance = asyncHandler(async (req, res) => {
-  const targetId = req.params.studentId || req.user.id;
+  const targetId = req.user.role === 'STUDENT'
+    ? req.user.id
+    : (req.params.studentId || req.user.id);
 
   const student = await prisma.user.findFirst({
     where: {
-      OR: [{ id: targetId }, { identifier: targetId }]
+      OR: [
+        { id: targetId },
+        { identifier: targetId.toUpperCase() },
+        { email: targetId.toLowerCase() }
+      ]
     },
     include: {
       attendanceRecords: {
         include: {
-          classroom: { select: { code: true, name: true, credits: true } }
+          classroom: { select: { code: true, name: true, credits: true, teacher: { select: { name: true } } } },
+          markedBy: { select: { name: true } }
         },
         orderBy: { date: 'desc' }
       }
@@ -536,9 +558,9 @@ export const getStudentAttendance = asyncHandler(async (req, res) => {
 
   const subjectArray = Object.values(bySubject).map(sub => {
     const pct = sub.total > 0 ? Number(((sub.attended / sub.total) * 100).toFixed(1)) : 0;
-    const isCritical = pct < 75;
-    const isWarning = pct >= 75 && pct < 85;
-    const recoveryNeeded = Math.max(0, Math.ceil((0.75 * sub.total - sub.attended) / 0.25));
+    const isCritical = sub.total > 0 && pct < 75;
+    const isWarning = sub.total > 0 && pct >= 75 && pct < 85;
+    const recoveryNeeded = sub.total > 0 ? Math.max(0, Math.ceil((0.75 * sub.total - sub.attended) / 0.25)) : 0;
 
     return {
       ...sub,
@@ -549,10 +571,10 @@ export const getStudentAttendance = asyncHandler(async (req, res) => {
     };
   });
 
-  // Overall calculations
+  // Overall calculations (no synthetic defaults when 0 sessions)
   const totalClasses = student.attendanceRecords.length;
   const attendedClasses = student.attendanceRecords.filter(r => r.status === 'PRESENT').length;
-  const overallPercentage = totalClasses > 0 ? Number(((attendedClasses / totalClasses) * 100).toFixed(1)) : 88.8;
+  const overallPercentage = totalClasses > 0 ? Number(((attendedClasses / totalClasses) * 100).toFixed(1)) : 0;
 
   res.status(200).json({
     success: true,
@@ -562,10 +584,165 @@ export const getStudentAttendance = asyncHandler(async (req, res) => {
       overallPercentage,
       totalClasses,
       attendedClasses,
-      isCriticalShortage: overallPercentage < 75,
-      isWarning: overallPercentage >= 75 && overallPercentage < 85,
-      recoveryNeeded: Math.max(0, Math.ceil((0.75 * totalClasses - attendedClasses) / 0.25)),
+      isCriticalShortage: totalClasses > 0 && overallPercentage < 75,
+      isWarning: totalClasses > 0 && overallPercentage >= 75 && overallPercentage < 85,
+      recoveryNeeded: totalClasses > 0 ? Math.max(0, Math.ceil((0.75 * totalClasses - attendedClasses) / 0.25)) : 0,
       subjects: subjectArray
+    }
+  });
+});
+
+// @desc    Mark single student Present/Absent immediately; sends instant Gmail when marked Absent
+// @route   POST /api/attendance/mark-single
+// @access  Private (Teacher, Admin)
+export const markSingleStudentAttendance = asyncHandler(async (req, res) => {
+  const { classroomId, studentId, usn, date, session = 'Live Session', status = 'ABSENT' } = req.body;
+
+  if (!classroomId || (!studentId && !usn)) {
+    res.status(400);
+    throw new Error('classroomId and student USN/ID are required');
+  }
+
+  const classroom = await prisma.subjectClassroom.findFirst({
+    where: { OR: [{ id: classroomId }, { code: String(classroomId).toUpperCase() }] },
+    include: { teacher: true }
+  });
+
+  if (!classroom) {
+    res.status(404);
+    throw new Error('Subject classroom not found');
+  }
+
+  const student = await prisma.user.findFirst({
+    where: {
+      OR: [
+        { id: studentId || '' },
+        { identifier: String(usn || '').toUpperCase() },
+        { email: String(usn || '').toLowerCase() }
+      ]
+    }
+  });
+
+  if (!student) {
+    res.status(404);
+    throw new Error('Student not found');
+  }
+
+  const sessionDate = date || new Date().toISOString().split('T')[0];
+  const targetStatus = String(status).toUpperCase() === 'PRESENT' ? 'PRESENT' : 'ABSENT';
+
+  // Upsert today's record for the exact session slot so toggling Present <-> Absent doesn't duplicate
+  const existing = await prisma.attendanceRecord.findFirst({
+    where: {
+      studentId: student.id,
+      classroomId: classroom.id,
+      date: sessionDate,
+      session
+    }
+  });
+
+  let record;
+  if (existing) {
+    record = await prisma.attendanceRecord.update({
+      where: { id: existing.id },
+      data: {
+        status: targetStatus,
+        markedById: req.user.id
+      }
+    });
+  } else {
+    record = await prisma.attendanceRecord.create({
+      data: {
+        studentId: student.id,
+        classroomId: classroom.id,
+        date: sessionDate,
+        session,
+        status: targetStatus,
+        markedById: req.user.id
+      }
+    });
+  }
+
+  const allStudentRecords = await prisma.attendanceRecord.findMany({
+    where: { studentId: student.id, classroomId: classroom.id }
+  });
+
+  const totalClasses = allStudentRecords.length;
+  const attendedClasses = allStudentRecords.filter(r => r.status === 'PRESENT').length;
+  const attendancePct = totalClasses > 0 ? Number(((attendedClasses / totalClasses) * 100).toFixed(1)) : 100;
+  const isBelow75 = attendancePct < 75;
+  const classesNeededFor75 = isBelow75 ? calculateClassesNeeded(attendedClasses, totalClasses) : 0;
+  const exactNotice = `${student.name}, ${student.identifier} is absent for this particular ${classroom.name} class`;
+
+  let gmailDispatched = false;
+  let shortageAlertSent = false;
+
+  if (targetStatus === 'ABSENT') {
+    const emailSubject = `⚠️ Absent Notification: ${student.name} (${student.identifier}) — ${classroom.name} (${classroom.code})`;
+    const emailHtml = `
+      <div style="font-family: Arial, sans-serif; background: #050814; color: #FFFFFF; padding: 24px; border-radius: 16px; border: 2px solid #FF0055;">
+        <h2 style="color: #FF0055; margin-top: 0;">⚠️ Instant Class Absence Notification</h2>
+        <p style="font-size: 15px; background: #111836; padding: 14px; border-radius: 10px; border-left: 4px solid #FF0055;">
+          <strong>${exactNotice}</strong>
+        </p>
+        <div style="background: #0B1026; padding: 16px; border-radius: 12px; border: 1px solid #1A234A; margin: 16px 0; font-size: 13px;">
+          <p style="margin: 4px 0;">📚 <strong>Subject:</strong> ${classroom.code} — ${classroom.name}</p>
+          <p style="margin: 4px 0;">📅 <strong>Date &amp; Session:</strong> ${sessionDate} (${session})</p>
+          <p style="margin: 4px 0;">👨‍🏫 <strong>Marked By:</strong> ${req.user?.name || classroom.teacher?.name || 'Faculty Instructor'}</p>
+          <p style="margin: 4px 0;">📊 <strong>Updated Subject Attendance:</strong> ${attendedClasses} / ${totalClasses} classes (<strong style="color: ${isBelow75 ? '#FF0055' : '#00FF9D'};">${attendancePct}%</strong>)</p>
+          ${isBelow75 ? `<p style="margin: 8px 0 0; color: #FF0055;">🚨 <strong>EXAM &amp; TEST INELIGIBILITY NOTICE (&lt;75%):</strong> Your attendance in ${classroom.name} is ${attendancePct}% (&lt;75%). You are <strong>NOT eligible to attend Tests and External Exams</strong> until you attend the next <strong>${classesNeededFor75}</strong> consecutive classes.</p>` : ''}
+        </div>
+        <p style="color: #94A3B8; font-size: 12px;">Dispatched immediately when marked Absent via Smart Student Tracker Notification System.</p>
+      </div>
+    `.trim();
+
+    const smsText = `[ABSENT ALERT] ${exactNotice} (${classroom.code}, ${sessionDate}). Attendance: ${attendedClasses}/${totalClasses} (${attendancePct}%).${isBelow75 ? ` NOT ELIGIBLE FOR TESTS & EXAMS (<75%). Attend next ${classesNeededFor75} classes.` : ''}`;
+
+    dispatchDualChannelAlert({
+      email: student.email,
+      phone: student.phone,
+      subject: emailSubject,
+      htmlBody: emailHtml,
+      smsText
+    });
+    gmailDispatched = Boolean(student.email);
+    shortageAlertSent = isBelow75;
+
+    await prisma.reminderNotification.create({
+      data: {
+        recipientId: student.id,
+        classroomId: classroom.id,
+        title: `Absent Alert: ${classroom.name} (${classroom.code})`,
+        message: `${exactNotice} on ${sessionDate}. Subject attendance: ${attendancePct}% (${attendedClasses}/${totalClasses}).${isBelow75 ? ' Status: Below 75% — Not eligible for Tests & Exams.' : ''}`,
+        category: 'ATTENDANCE_ALERT',
+        sentToInApp: true,
+        sentToGmail: Boolean(student.email),
+        gmailDeliveryStatus: 'DELIVERED'
+      }
+    });
+  }
+
+  res.status(200).json({
+    success: true,
+    message: targetStatus === 'ABSENT'
+      ? `✉️ Instant Gmail sent to ${student.email}: "${exactNotice}"`
+      : `✓ Marked ${student.name} (${student.identifier}) Present in ${classroom.code}`,
+    data: {
+      recordId: record.id,
+      usn: student.identifier,
+      name: student.name,
+      email: student.email,
+      subjectCode: classroom.code,
+      subjectName: classroom.name,
+      status: targetStatus,
+      attended: attendedClasses,
+      total: totalClasses,
+      attendancePct,
+      isBelow75,
+      classesNeededFor75,
+      gmailDispatched,
+      shortageAlertSent,
+      exactNotice
     }
   });
 });

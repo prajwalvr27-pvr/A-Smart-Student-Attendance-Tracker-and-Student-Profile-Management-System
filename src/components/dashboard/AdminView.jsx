@@ -76,7 +76,7 @@ export const AdminView = () => {
     name: '',
     email: '',
     phone: '',
-    department: 'ISE',
+    department: 'CSE',
     semester: 5,
     section: 'A',
     skills: '',
@@ -87,7 +87,7 @@ export const AdminView = () => {
   const [facultyForm, setFacultyForm] = useState({
     name: '',
     email: '',
-    department: 'ISE',
+    department: 'CSE',
     designation: 'Assistant Professor',
     phone: '',
     subjects: ''
@@ -98,18 +98,19 @@ export const AdminView = () => {
     code: '',
     name: '',
     credits: 4,
-    department: 'ISE',
+    department: 'CSE',
     semester: 5,
     faculty: ''
   });
 
-  // KPI Calculations
+  // KPI Calculations (strictly live database metrics)
   const totalStudents = students.length;
   const totalFaculty = teachers.length;
-  const avgAttendance = (
-    students.reduce((acc, s) => acc + s.overallAttendance, 0) / (students.length || 1)
-  ).toFixed(1);
-  const criticalShortageCount = students.filter(s => s.overallAttendance < 75).length;
+  const studentsWithAtt = students.filter(s => (s.totalClasses || 0) > 0);
+  const avgAttendance = studentsWithAtt.length > 0
+    ? (studentsWithAtt.reduce((acc, s) => acc + s.overallAttendance, 0) / studentsWithAtt.length).toFixed(1)
+    : '0.0';
+  const criticalShortageCount = students.filter(s => (s.totalClasses || 0) > 0 && s.overallAttendance < 75).length;
 
   // Filtered Students
   const filteredStudents = students.filter(s => {
@@ -145,8 +146,8 @@ export const AdminView = () => {
         department: studentForm.department,
         semester: Number(studentForm.semester),
         section: studentForm.section,
-        skills: studentForm.skills ? studentForm.skills.split(',').map(s => s.trim()).filter(Boolean) : ['Python', 'Problem Solving'],
-        achievements: studentForm.achievements ? studentForm.achievements.split(',').map(s => s.trim()).filter(Boolean) : ['Regular Enrolment']
+        skills: studentForm.skills ? studentForm.skills.split(',').map(s => s.trim()).filter(Boolean) : [],
+        achievements: studentForm.achievements ? studentForm.achievements.split(',').map(s => s.trim()).filter(Boolean) : []
       });
       setIsAddStudentOpen(false);
     }
@@ -156,7 +157,7 @@ export const AdminView = () => {
       name: '',
       email: '',
       phone: '',
-      department: 'ISE',
+      department: 'CSE',
       semester: 5,
       section: 'A',
       skills: '',
@@ -189,13 +190,13 @@ export const AdminView = () => {
       department: facultyForm.department,
       designation: facultyForm.designation,
       phone: facultyForm.phone,
-      subjects: facultyForm.subjects ? facultyForm.subjects.split(',').map(s => s.trim()) : ['21IS51']
+      subjects: facultyForm.subjects ? facultyForm.subjects.split(',').map(s => s.trim()) : ['BCS501']
     });
     setIsAddFacultyOpen(false);
     setFacultyForm({
       name: '',
       email: '',
-      department: 'ISE',
+      department: 'CSE',
       designation: 'Assistant Professor',
       phone: '',
       subjects: ''
@@ -218,55 +219,66 @@ export const AdminView = () => {
       code: '',
       name: '',
       credits: 4,
-      department: 'ISE',
+      department: 'CSE',
       semester: 5,
       faculty: ''
     });
   };
 
-  // Chart Data: Department Attendance Comparison
+  // Chart Data: Live Per-Subject Cohort Attendance Comparison
+  const barPalette = [
+    { bg: 'rgba(0, 240, 255, 0.7)', border: '#00F0FF' },
+    { bg: 'rgba(176, 38, 255, 0.7)', border: '#B026FF' },
+    { bg: 'rgba(0, 255, 157, 0.7)', border: '#00FF9D' },
+    { bg: 'rgba(56, 123, 255, 0.7)', border: '#387BFF' },
+    { bg: 'rgba(255, 184, 0, 0.7)', border: '#FFB800' }
+  ];
+
   const deptChartData = {
-    labels: ['ISE - Sec A', 'ISE - Sec B', 'CSE', 'AI & DS', 'ECE'],
+    labels: subjects.map(sub => sub.code),
     datasets: [
       {
-        label: 'Average Attendance %',
-        data: [87.4, 82.1, 85.0, 89.2, 81.5],
-        backgroundColor: [
-          'rgba(0, 240, 255, 0.7)',
-          'rgba(176, 38, 255, 0.7)',
-          'rgba(0, 255, 157, 0.7)',
-          'rgba(56, 123, 255, 0.7)',
-          'rgba(255, 184, 0, 0.7)'
-        ],
-        borderColor: [
-          '#00F0FF',
-          '#B026FF',
-          '#00FF9D',
-          '#387BFF',
-          '#FFB800'
-        ],
+        label: 'Live Subject Attendance %',
+        data: subjects.map(sub => {
+          const totals = students.reduce(
+            (acc, s) => {
+              const att = s.attendance?.[sub.code];
+              if (att && att.total > 0) {
+                acc.attended += att.attended || 0;
+                acc.total += att.total || 0;
+              }
+              return acc;
+            },
+            { attended: 0, total: 0 }
+          );
+          return totals.total > 0 ? Number(((totals.attended / totals.total) * 100).toFixed(1)) : 0;
+        }),
+        backgroundColor: subjects.map((_, idx) => barPalette[idx % barPalette.length].bg),
+        borderColor: subjects.map((_, idx) => barPalette[idx % barPalette.length].border),
         borderWidth: 1.5,
         borderRadius: 8
       }
     ]
   };
 
-  // Chart Data: Attendance Status Breakdown
-  const eligibleCount = students.filter(s => s.overallAttendance >= 85).length;
-  const warningCount = students.filter(s => s.overallAttendance >= 75 && s.overallAttendance < 85).length;
+  // Chart Data: Attendance Status Breakdown (strictly guarding 0-session students)
+  const pendingCount = students.filter(s => !(s.totalClasses > 0)).length;
+  const eligibleCount = students.filter(s => s.totalClasses > 0 && s.overallAttendance >= 85).length;
+  const warningCount = students.filter(s => s.totalClasses > 0 && s.overallAttendance >= 75 && s.overallAttendance < 85).length;
   const shortageCount = criticalShortageCount;
 
   const distributionChartData = {
-    labels: ['Eligible (≥85%)', 'Warning (75-85%)', 'Critical Shortage (<75%)'],
+    labels: ['Eligible (≥85%)', 'Warning (75-85%)', 'Critical Shortage (<75%)', 'No Sessions Yet'],
     datasets: [
       {
-        data: [eligibleCount, warningCount, shortageCount],
+        data: [eligibleCount, warningCount, shortageCount, pendingCount],
         backgroundColor: [
           'rgba(0, 255, 157, 0.75)',
           'rgba(255, 184, 0, 0.75)',
-          'rgba(255, 0, 85, 0.75)'
+          'rgba(255, 0, 85, 0.75)',
+          'rgba(100, 116, 139, 0.5)'
         ],
-        borderColor: ['#00FF9D', '#FFB800', '#FF0055'],
+        borderColor: ['#00FF9D', '#FFB800', '#FF0055', '#64748B'],
         borderWidth: 2
       }
     ]
@@ -355,7 +367,7 @@ export const AdminView = () => {
             </span>
           </div>
           <div className="mt-2 text-[11px] text-slate-400">
-            Across 5 Engineering Branches
+            Across {subjects.length} Sem 5 CSE Courses
           </div>
           <div className="absolute -bottom-8 -right-8 w-24 h-24 rounded-full bg-[#00F0FF]/10 blur-xl" />
         </div>
@@ -371,11 +383,11 @@ export const AdminView = () => {
           <div className="mt-4 flex items-baseline gap-2">
             <span className="text-3xl font-black font-mono text-white tracking-tight">{totalFaculty}</span>
             <span className="text-xs text-[#B026FF] font-semibold">
-              Dept of ISE
+              Dept of CSE
             </span>
           </div>
           <div className="mt-2 text-[11px] text-slate-400">
-            100% Ph.D & Senior Associate Profs
+            Assigned across Sem 5 CSE courses
           </div>
           <div className="absolute -bottom-8 -right-8 w-24 h-24 rounded-full bg-[#B026FF]/10 blur-xl" />
         </div>
@@ -391,11 +403,11 @@ export const AdminView = () => {
           <div className="mt-4 flex items-baseline gap-2">
             <span className="text-3xl font-black font-mono text-[#00FF9D] tracking-tight">{avgAttendance}%</span>
             <span className="text-xs text-[#00FF9D] font-semibold flex items-center gap-0.5">
-              <TrendingUp className="w-3.5 h-3.5" /> +1.8%
+              <TrendingUp className="w-3.5 h-3.5" /> {studentsWithAtt.length > 0 ? `${studentsWithAtt.length} Active` : 'No Sessions'}
             </span>
           </div>
           <div className="mt-2 text-[11px] text-slate-400">
-            Higher than institutional baseline (75%)
+            Statutory VTU baseline: 75%
           </div>
           <div className="absolute -bottom-8 -right-8 w-24 h-24 rounded-full bg-[#00FF9D]/10 blur-xl" />
         </div>
@@ -540,7 +552,7 @@ export const AdminView = () => {
                       name: '',
                       email: '',
                       phone: '',
-                      department: 'ISE',
+                      department: 'CSE',
                       semester: 5,
                       section: 'A',
                       skills: '',
@@ -614,10 +626,14 @@ export const AdminView = () => {
                       {st.department} - Sem {st.semester} (Sec {st.section})
                     </td>
                     <td className="py-3 px-4 text-center font-mono font-bold text-white">
-                      {st.overallAttendance}%
+                      {st.totalClasses > 0 ? `${st.overallAttendance}%` : 'No Sessions'}
                     </td>
                     <td className="py-3 px-4 text-center">
-                      {st.overallAttendance < 75 ? (
+                      {!(st.totalClasses > 0) ? (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#111836] text-slate-400 border border-[#1A234A]">
+                          Pending
+                        </span>
+                      ) : st.overallAttendance < 75 ? (
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FF0055]/15 text-[#FF0055] border border-[#FF0055]/30">
                           Critical Shortage
                         </span>
@@ -632,7 +648,7 @@ export const AdminView = () => {
                       )}
                     </td>
                     <td className="py-3 px-4 text-center font-mono font-bold text-[#00FF9D]">
-                      {st.sgpa}
+                      {Number(st.sgpa) > 0 ? st.sgpa : '—'}
                     </td>
                     <td className="py-3 px-4 text-center">
                       <div className="flex items-center justify-center gap-2">
@@ -773,7 +789,7 @@ export const AdminView = () => {
                     disabled={!!editingStudent}
                     value={studentForm.usn}
                     onChange={(e) => setStudentForm({ ...studentForm, usn: e.target.value.toUpperCase() })}
-                    placeholder="1MS21IS099"
+                    placeholder="4SU24CS054"
                     className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#00F0FF] disabled:opacity-50"
                   />
                 </div>
@@ -784,7 +800,7 @@ export const AdminView = () => {
                     required
                     value={studentForm.name}
                     onChange={(e) => setStudentForm({ ...studentForm, name: e.target.value })}
-                    placeholder="Jane Doe"
+                    placeholder="Student Name"
                     className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#00F0FF]"
                   />
                 </div>
@@ -792,13 +808,13 @@ export const AdminView = () => {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-slate-400 block mb-1">Email Address</label>
+                  <label className="text-slate-400 block mb-1">Gmail Address (@sdmit.in)</label>
                   <input
                     type="email"
                     required
                     value={studentForm.email}
                     onChange={(e) => setStudentForm({ ...studentForm, email: e.target.value })}
-                    placeholder="jane@student.edu"
+                    placeholder="24c54@sdmit.in"
                     className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#00F0FF]"
                   />
                 </div>
@@ -823,8 +839,8 @@ export const AdminView = () => {
                     onChange={(e) => setStudentForm({ ...studentForm, department: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#00F0FF]"
                   >
-                    <option value="ISE">ISE</option>
                     <option value="CSE">CSE</option>
+                    <option value="ISE">ISE</option>
                     <option value="ECE">ECE</option>
                     <option value="AI&DS">AI&DS</option>
                   </select>
@@ -940,19 +956,19 @@ export const AdminView = () => {
                     onChange={(e) => setFacultyForm({ ...facultyForm, department: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#B026FF]"
                   >
-                    <option value="ISE">ISE</option>
                     <option value="CSE">CSE</option>
+                    <option value="ISE">ISE</option>
                     <option value="ECE">ECE</option>
                   </select>
                 </div>
               </div>
               <div>
-                <label className="text-slate-400 block mb-1">Assigned Subjects (e.g. 21IS51, 21IS52)</label>
+                <label className="text-slate-400 block mb-1">Assigned Subjects (e.g. BCS501, BCS502)</label>
                 <input
                   type="text"
                   value={facultyForm.subjects}
                   onChange={(e) => setFacultyForm({ ...facultyForm, subjects: e.target.value })}
-                  placeholder="21IS51, 21IS52"
+                  placeholder="BCS501, BCS502"
                   className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#B026FF]"
                 />
               </div>
@@ -991,7 +1007,7 @@ export const AdminView = () => {
                     required
                     value={subjectForm.code}
                     onChange={(e) => setSubjectForm({ ...subjectForm, code: e.target.value.toUpperCase() })}
-                    placeholder="21IS55"
+                    placeholder="BCS515C"
                     className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#00FF9D]"
                   />
                 </div>
@@ -1026,8 +1042,8 @@ export const AdminView = () => {
                     onChange={(e) => setSubjectForm({ ...subjectForm, department: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#00FF9D]"
                   >
-                    <option value="ISE">ISE</option>
                     <option value="CSE">CSE</option>
+                    <option value="ISE">ISE</option>
                     <option value="ECE">ECE</option>
                   </select>
                 </div>

@@ -8,9 +8,15 @@ export const MasterReportModal = ({ isOpen, onClose, specificStudent = null }) =
   if (!isOpen) return null;
 
   const dataList = specificStudent ? [specificStudent] : students;
-  const criticalCount = students.filter(s => s.overallAttendance < 75).length;
-  const avgAttendance = (students.reduce((acc, s) => acc + s.overallAttendance, 0) / students.length).toFixed(1);
-  const avgSGPA = (students.reduce((acc, s) => acc + s.sgpa, 0) / students.length).toFixed(2);
+  const criticalCount = students.filter(s => s.totalClasses > 0 && s.overallAttendance < 75).length;
+  const studentsWithAtt = students.filter(s => s.totalClasses > 0);
+  const avgAttendance = studentsWithAtt.length > 0
+    ? (studentsWithAtt.reduce((acc, s) => acc + s.overallAttendance, 0) / studentsWithAtt.length).toFixed(1)
+    : '0.0';
+  const studentsWithGrades = students.filter(s => Number(s.sgpa) > 0);
+  const avgSGPA = studentsWithGrades.length > 0
+    ? (studentsWithGrades.reduce((acc, s) => acc + Number(s.sgpa), 0) / studentsWithGrades.length).toFixed(2)
+    : '0.00';
 
   const handlePrint = () => {
     window.print();
@@ -141,10 +147,14 @@ export const MasterReportModal = ({ isOpen, onClose, specificStudent = null }) =
                       </td>
                       <td className="py-3 px-4 text-slate-300 print:text-gray-700">{st.department} - Sem {st.semester}</td>
                       <td className="py-3 px-4 text-center font-mono font-bold text-white print:text-black">
-                        {st.overallAttendance}%
+                        {st.totalClasses > 0 ? `${st.overallAttendance}%` : 'No Sessions'}
                       </td>
                       <td className="py-3 px-4 text-center">
-                        {st.overallAttendance < 75 ? (
+                        {st.totalClasses === 0 ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#111836] text-slate-400 border border-[#1A234A] print:border-gray-400">
+                            Pending
+                          </span>
+                        ) : st.overallAttendance < 75 ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#FF0055]/15 text-[#FF0055] border border-[#FF0055]/30 print:border-red-500">
                             <XCircle className="w-3 h-3" /> Condone Required (&lt;75%)
                           </span>
@@ -181,29 +191,37 @@ export const MasterReportModal = ({ isOpen, onClose, specificStudent = null }) =
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-[#111836] print:bg-gray-200 border-b border-[#1A234A] print:border-gray-300 text-slate-300 print:text-gray-800 font-semibold">
-                      <th className="py-2.5 px-4">Subject Code</th>
-                      <th className="py-2.5 px-4">Subject Name</th>
-                      <th className="py-2.5 px-4 text-center">CIE 1 (50)</th>
-                      <th className="py-2.5 px-4 text-center">CIE 2 (50)</th>
-                      <th className="py-2.5 px-4 text-center">Assignment (20)</th>
-                      <th className="py-2.5 px-4 text-center">SEE (100)</th>
-                      <th className="py-2.5 px-4 text-center">Total (100)</th>
-                      <th className="py-2.5 px-4 text-center">Grade</th>
+                      <th className="py-2.5 px-3">Code</th>
+                      <th className="py-2.5 px-3">Subject Name</th>
+                      <th className="py-2.5 px-2 text-center">Assign 1 (25)</th>
+                      <th className="py-2.5 px-2 text-center">IA 1 (25)</th>
+                      <th className="py-2.5 px-2 text-center">Assign 2 (25)</th>
+                      <th className="py-2.5 px-2 text-center">IA 2 (25)</th>
+                      <th className="py-2.5 px-2 text-center">Lab (50)</th>
+                      <th className="py-2.5 px-2 text-center">Avg Sums (50)</th>
+                      <th className="py-2.5 px-2 text-center">Internal (50)</th>
+                      <th className="py-2.5 px-2 text-center">SEE (100)</th>
+                      <th className="py-2.5 px-2 text-center">Total (100)</th>
+                      <th className="py-2.5 px-3 text-center">Grade</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#1A234A] print:divide-gray-200">
                     {subjects.map(sub => {
-                      const m = specificStudent.marks[sub.code] || { cie1: '-', cie2: '-', assignment: '-', see: '-', total: '-', grade: '-' };
+                      const m = specificStudent.marks[sub.code] || {};
                       return (
                         <tr key={sub.code}>
-                          <td className="py-2.5 px-4 font-mono font-semibold text-[#00F0FF] print:text-blue-700">{sub.code}</td>
-                          <td className="py-2.5 px-4 text-white print:text-black">{sub.name}</td>
-                          <td className="py-2.5 px-4 text-center font-mono">{m.cie1}</td>
-                          <td className="py-2.5 px-4 text-center font-mono">{m.cie2}</td>
-                          <td className="py-2.5 px-4 text-center font-mono">{m.assignment}</td>
-                          <td className="py-2.5 px-4 text-center font-mono">{m.see}</td>
-                          <td className="py-2.5 px-4 text-center font-mono font-bold text-white print:text-black">{m.total}</td>
-                          <td className="py-2.5 px-4 text-center font-bold text-[#00FF9D] print:text-emerald-700">{m.grade}</td>
+                          <td className="py-2.5 px-3 font-mono font-semibold text-[#00F0FF] print:text-blue-700">{sub.code}</td>
+                          <td className="py-2.5 px-3 text-white print:text-black">{sub.name}</td>
+                          <td className="py-2.5 px-2 text-center font-mono">{m.assignTest1 ?? m.unitTest1 ?? '-'}</td>
+                          <td className="py-2.5 px-2 text-center font-mono">{m.ia1 ?? (m.cie1 ? m.cie1 / 2 : '-')}</td>
+                          <td className="py-2.5 px-2 text-center font-mono">{m.assignTest2 ?? m.unitTest2 ?? '-'}</td>
+                          <td className="py-2.5 px-2 text-center font-mono">{m.ia2 ?? (m.cie2 ? m.cie2 / 2 : '-')}</td>
+                          <td className="py-2.5 px-2 text-center font-mono">{sub.hasLab || m.hasLab ? (m.labMarks ?? '-') : '—'}</td>
+                          <td className="py-2.5 px-2 text-center font-mono">{m.bothAvg ?? '-'}</td>
+                          <td className="py-2.5 px-2 text-center font-mono font-bold text-[#00F0FF] print:text-blue-700">{m.internalTotal ?? '-'}</td>
+                          <td className="py-2.5 px-2 text-center font-mono">{m.see ?? '-'}</td>
+                          <td className="py-2.5 px-2 text-center font-mono font-bold text-white print:text-black">{m.total ?? '-'}</td>
+                          <td className="py-2.5 px-3 text-center font-bold text-[#00FF9D] print:text-emerald-700">{m.grade ?? '-'}</td>
                         </tr>
                       );
                     })}

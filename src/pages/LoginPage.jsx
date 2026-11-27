@@ -8,9 +8,7 @@ import {
   EyeOff,
   ArrowRight,
   Cpu,
-  Lock,
   Sparkles,
-  KeyRound,
   CheckCircle,
   AlertCircle,
   Home
@@ -22,7 +20,7 @@ import { ThemeToggle } from '../components/common/ThemeToggle';
 export const LoginPage = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { login } = useApp();
+  const { login, isAuthenticated, authRole } = useApp();
 
   const initialRole = searchParams.get('role');
   const [selectedRole, setSelectedRole] = useState(
@@ -37,6 +35,13 @@ export const LoginPage = () => {
   const [isShaking, setIsShaking] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+
+  // If a student is already signed in, remove login portal options & redirect directly to their dashboard
+  useEffect(() => {
+    if (isAuthenticated && authRole === 'student') {
+      navigate('/dashboard', { replace: true });
+    }
+  }, [isAuthenticated, authRole, navigate]);
 
   // Update selected role if URL search parameter changes
   useEffect(() => {
@@ -58,35 +63,32 @@ export const LoginPage = () => {
       accentColor: '#00FF9D',
       borderColor: 'border-[#00FF9D]/50 focus:border-[#00FF9D]',
       glowClass: 'shadow-neon-emerald',
-      glassHover: 'hover:border-[#00FF9D]/60',
       activeTabClass: 'bg-[#00FF9D] text-[#050814] shadow-neon-emerald',
       icon: Shield
     },
     teacher: {
-      title: 'Faculty Instructor Portal',
-      subtitle: 'Student Profile Management, Attendance & CIE Marks',
-      inputLabel: 'Faculty ID / Official Email',
-      placeholder: 'FAC-ISE-101 or faculty01@college.edu',
-      defaultId: 'FAC-ISE-101',
-      defaultPass: 'faculty2026',
+      title: 'Faculty Subject & Classroom Portal',
+      subtitle: 'Login with Subject Code (Username = Password) or College Gmail to access all subjects',
+      inputLabel: 'Subject Code / College Gmail / Faculty ID',
+      placeholder: 'BCS501 or faculty01@sdmit.in',
+      defaultId: 'BCS501',
+      defaultPass: 'BCS501',
       accentColor: '#B026FF',
       borderColor: 'border-[#B026FF]/50 focus:border-[#B026FF]',
       glowClass: 'shadow-neon-purple',
-      glassHover: 'hover:border-[#B026FF]/60',
       activeTabClass: 'bg-[#B026FF] text-white shadow-neon-purple',
       icon: GraduationCap
     },
     student: {
       title: 'Student Academic Portal',
-      subtitle: 'Continuous Attendance Tracking & Performance Dossier',
-      inputLabel: 'Student USN / Roll Number',
-      placeholder: '1MS21IS001 or student01@college.edu',
-      defaultId: '1MS21IS001',
-      defaultPass: 'student2026',
+      subtitle: 'Sign in with your @sdmit.in Gmail to load your Attendance, Marks & Activities',
+      inputLabel: 'Student Gmail / USN',
+      placeholder: '24c01@sdmit.in or 4SU24CS001',
+      defaultId: '24c01@sdmit.in',
+      defaultPass: 'sdmit.in',
       accentColor: '#00F0FF',
       borderColor: 'border-[#00F0FF]/50 focus:border-[#00F0FF]',
       glowClass: 'shadow-neon-cyan',
-      glassHover: 'hover:border-[#00F0FF]/60',
       activeTabClass: 'bg-[#00F0FF] text-[#050814] shadow-neon-cyan',
       icon: UserCheck
     }
@@ -104,11 +106,11 @@ export const LoginPage = () => {
     setErrorMessage('');
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!identifier.trim() || !password.trim()) {
       setIsShaking(true);
-      setErrorMessage('Please fill in both your identifier and password.');
+      setErrorMessage('Please fill in both your Gmail/ID and password.');
       setTimeout(() => setIsShaking(false), 600);
       return;
     }
@@ -116,11 +118,16 @@ export const LoginPage = () => {
     setIsLoading(true);
     setErrorMessage('');
 
-    setTimeout(() => {
-      login(selectedRole, identifier);
+    try {
+      await login(selectedRole, identifier.trim(), password);
       setIsLoading(false);
       navigate('/dashboard');
-    }, 600);
+    } catch (err) {
+      setIsLoading(false);
+      setIsShaking(true);
+      setErrorMessage(err.message || 'Authentication failed. Please check your credentials.');
+      setTimeout(() => setIsShaking(false), 600);
+    }
   };
 
   return (
@@ -150,7 +157,7 @@ export const LoginPage = () => {
                     SMART<span className="text-[#00F0FF]">TRACK</span>
                   </span>
                   <span className="text-[10px] text-slate-400 block font-normal leading-none mt-0.5">
-                    Real-time Academic Intelligence
+                    SDMIT Academic Intelligence
                   </span>
                 </div>
               </Link>
@@ -177,7 +184,7 @@ export const LoginPage = () => {
                 <div className="space-y-3 text-xs text-slate-300">
                   <div className="flex items-center gap-2.5">
                     <CheckCircle className="w-4 h-4 flex-shrink-0" style={{ color: currentConfig.accentColor }} />
-                    <span>Real-time multi-portal synchronized central store</span>
+                    <span>Instant Gmail-verified personalized academic data fetch</span>
                   </div>
                   <div className="flex items-center gap-2.5">
                     <CheckCircle className="w-4 h-4 flex-shrink-0" style={{ color: currentConfig.accentColor }} />
@@ -185,7 +192,7 @@ export const LoginPage = () => {
                   </div>
                   <div className="flex items-center gap-2.5">
                     <CheckCircle className="w-4 h-4 flex-shrink-0" style={{ color: currentConfig.accentColor }} />
-                    <span>Autonomous Continuous Internal Evaluation (CIE) engine</span>
+                    <span>All Unit Tests, Assignments, IA-1/2/3 Marks, SGPA &amp; CGPA</span>
                   </div>
                 </div>
               </div>
@@ -195,7 +202,7 @@ export const LoginPage = () => {
             <div className="pt-8 border-t border-[#1A234A] flex items-center justify-between text-[11px] text-slate-400 font-mono">
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-[#00FF9D] animate-ping" />
-                <span>Security Protocol: AES-256</span>
+                <span>Protocol: SDMIT SSO</span>
               </div>
               <Link to="/" className="text-slate-400 hover:text-white flex items-center gap-1 transition-colors">
                 <Home className="w-3.5 h-3.5" /> Back Home
@@ -207,7 +214,7 @@ export const LoginPage = () => {
           {/* Right Column: Interactive Login Form */}
           <div className="lg:col-span-7 p-6 sm:p-10 flex flex-col justify-center">
             
-            {/* Mobile Header Brand (Visible on mobile only) */}
+            {/* Mobile Header Brand */}
             <div className="lg:hidden flex items-center justify-between mb-6">
               <Link to="/" className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-[#111836] border border-[#00F0FF]/40 flex items-center justify-center text-[#00F0FF]">
@@ -232,7 +239,7 @@ export const LoginPage = () => {
                   Authentication Portal
                 </h2>
                 <p className="text-xs text-slate-400">
-                  Select your institutional role to switch credentials and access tier.
+                  Select your institutional role to sign in and access your portal.
                 </p>
               </div>
               <div className="hidden lg:flex items-center gap-2">
@@ -292,7 +299,7 @@ export const LoginPage = () => {
             </div>
 
             {/* 1-Click Demo Auto-Fill Quick Pills */}
-            <div className="mb-6 p-3 rounded-xl bg-[#111836]/60 border border-[#1A234A] flex flex-wrap items-center justify-between gap-2">
+            <div className="mb-4 p-3 rounded-xl bg-[#111836]/60 border border-[#1A234A] flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] font-bold text-slate-400 flex items-center gap-1">
                 <Sparkles className="w-3.5 h-3.5 text-[#00F0FF]" /> Instant Demo Fill:
               </span>
@@ -316,10 +323,40 @@ export const LoginPage = () => {
                   onClick={() => handleAutoFill('student')}
                   className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-[#00F0FF]/10 hover:bg-[#00F0FF]/20 text-[#00F0FF] border border-[#00F0FF]/30 transition-colors"
                 >
-                  Demo Student
+                  Demo Student (24c01)
                 </button>
               </div>
             </div>
+
+            {selectedRole === 'student' && (
+              <div className="mb-4 px-3 py-2 rounded-xl bg-[#00F0FF]/10 border border-[#00F0FF]/30 text-[11px] text-[#00F0FF] font-mono">
+                Students: Enter your Gmail (<span className="font-bold">24c01@sdmit.in</span> – <span className="font-bold">24c53@sdmit.in</span>) or USN (<span className="font-bold">4SU24CS001</span> – <span className="font-bold">4SU24CS053</span>) and password <span className="font-bold underline">sdmit.in</span>
+              </div>
+            )}
+
+            {selectedRole === 'teacher' && (
+              <div className="mb-4 p-3 rounded-xl bg-[#B026FF]/10 border border-[#B026FF]/35 text-[11px] text-slate-200 space-y-2">
+                <div className="font-mono text-[#d99bff]">
+                  Teachers: Login with <span className="font-bold text-white">Username = Subject Code</span> &amp; <span className="font-bold text-white">Password = Subject Code</span> (or College Gmail <span className="font-bold text-white">faculty01@sdmit.in</span>):
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {['BCS501', 'BCS502', 'BCS503', 'BAIL504', 'BCS515B', 'BIS586', 'BRMK557', 'BCS508'].map(code => (
+                    <button
+                      key={code}
+                      type="button"
+                      onClick={() => {
+                        setIdentifier(code);
+                        setPassword(code);
+                        setErrorMessage('');
+                      }}
+                      className="px-2 py-0.5 rounded-md font-mono font-bold text-[10px] bg-[#050814] hover:bg-[#B026FF] text-[#d99bff] hover:text-white border border-[#B026FF]/40 transition-colors"
+                    >
+                      {code}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Error Message with Shake */}
             {errorMessage && (
@@ -367,11 +404,15 @@ export const LoginPage = () => {
                     href="#forgot"
                     onClick={(e) => {
                       e.preventDefault();
-                      setErrorMessage('Demo Mode: Click "Instant Demo Fill" buttons above to login immediately.');
+                      setErrorMessage(
+                        selectedRole === 'student'
+                          ? 'Student Password Hint: All registered @sdmit.in student accounts use password "sdmit.in".'
+                          : 'Demo Mode: Click "Instant Demo Fill" buttons above to auto-fill verified credentials.'
+                      );
                     }}
                     className="text-[10px] text-slate-400 hover:text-white transition-colors"
                   >
-                    Forgot Password?
+                    Password Hint?
                   </a>
                 </div>
                 <div className="relative">
@@ -380,7 +421,7 @@ export const LoginPage = () => {
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Enter password..."
+                    placeholder={selectedRole === 'student' ? 'Enter password (sdmit.in)' : 'Enter password...'}
                     className={`w-full pl-4 pr-11 py-3 rounded-xl bg-[#111836] border text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none transition-all ${currentConfig.borderColor}`}
                     style={{
                       boxShadow: password ? `0 0 15px ${currentConfig.accentColor}25` : 'none'
@@ -410,7 +451,7 @@ export const LoginPage = () => {
                 {isLoading ? (
                   <span className="flex items-center gap-2">
                     <span className="w-4 h-4 rounded-full border-2 border-current border-t-transparent animate-spin" />
-                    Authenticating Node...
+                    Fetching Profile &amp; Telemetry...
                   </span>
                 ) : (
                   <>
@@ -422,7 +463,7 @@ export const LoginPage = () => {
             </form>
 
             <div className="mt-6 text-center text-[11px] text-slate-400">
-              VTU / Autonomous Academic Session 2026 • Encrypted Single Sign-On
+              SDMIT Autonomous Academic Session 2026 • Encrypted Single Sign-On
             </div>
 
           </div>

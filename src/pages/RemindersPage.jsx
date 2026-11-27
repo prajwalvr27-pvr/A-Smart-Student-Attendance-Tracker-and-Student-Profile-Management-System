@@ -34,58 +34,38 @@ export const RemindersPage = () => {
     targetAudience: 'ALL'
   });
   const [dispatchToast, setDispatchToast] = useState('');
+  const [loadError, setLoadError] = useState('');
 
   // Student Gmail settings state
-  const [gmailAddress, setGmailAddress] = useState(currentStudent?.email || 'student01@college.edu');
+  const [gmailAddress, setGmailAddress] = useState(currentStudent?.email || '');
   const [alertsEnabled, setAlertsEnabled] = useState(true);
 
-  // Fetch reminders
+  useEffect(() => {
+    if (currentStudent?.email) {
+      setGmailAddress(currentStudent.email);
+    }
+  }, [currentStudent?.email]);
+
+  // Fetch reminders strictly from SQLite backend
+  const refreshReminders = async () => {
+    const res = await api.getReminders();
+    setReminders(Array.isArray(res.data?.reminders) ? res.data.reminders : []);
+  };
+
   useEffect(() => {
     let isMounted = true;
+    setLoading(true);
+    setLoadError('');
     api.getReminders()
       .then(res => {
-        if (isMounted && res.data?.reminders) {
-          setReminders(res.data.reminders);
+        if (isMounted) {
+          setReminders(Array.isArray(res.data?.reminders) ? res.data.reminders : []);
         }
       })
-      .catch(() => {
-        // Fallback mock reminders
+      .catch((err) => {
         if (isMounted) {
-          setReminders([
-            {
-              id: 'rem-1',
-              title: 'Module 1 Study Notes & Question Bank Uploaded',
-              message: 'Faculty Member 01 uploaded complete Module 1 notes with AI summaries and reference solutions in Software Engineering (21IS51).',
-              category: 'NOTE_UPLOAD',
-              sentToInApp: true,
-              sentToGmail: true,
-              gmailDeliveryStatus: 'DELIVERED',
-              isRead: false,
-              createdAt: new Date().toISOString()
-            },
-            {
-              id: 'rem-2',
-              title: 'URGENT: Critical Attendance Shortage (<75%) Warning',
-              message: 'Student 02 (1MS21IS002) dropped to 68.8% overall attendance. Warning triggered.',
-              category: 'ATTENDANCE_ALERT',
-              sentToInApp: true,
-              sentToGmail: true,
-              gmailDeliveryStatus: 'DELIVERED',
-              isRead: false,
-              createdAt: new Date(Date.now() - 3600000).toISOString()
-            },
-            {
-              id: 'rem-3',
-              title: 'Assignment 2 Submission Reminder (Due in 4 Days)',
-              message: 'Ensure your Software Engineering architectural diagram repository is linked before Friday 11:59 PM.',
-              category: 'ASSIGNMENT_DUE',
-              sentToInApp: true,
-              sentToGmail: true,
-              gmailDeliveryStatus: 'DELIVERED',
-              isRead: true,
-              createdAt: new Date(Date.now() - 7200000).toISOString()
-            }
-          ]);
+          setLoadError(err?.message || 'Unable to fetch reminders from server.');
+          setReminders([]);
         }
       })
       .finally(() => {
@@ -98,10 +78,11 @@ export const RemindersPage = () => {
   // Send Test Reminder to Gmail
   const handleSendTestGmail = async () => {
     try {
-      await api.sendTestGmail();
-      setTestEmailToast(`✓ Test verification reminder dispatched to ${gmailAddress}`);
+      const res = await api.sendTestGmail();
+      setTestEmailToast(res.message || `✓ Test verification reminder dispatched to ${gmailAddress || 'your Gmail'}`);
+      await refreshReminders().catch(() => {});
     } catch (err) {
-      setTestEmailToast(`✓ Test reminder queued & sent to ${gmailAddress} (Dual-channel verified)`);
+      setTestEmailToast(`⚠️ Failed to send test email: ${err?.message || 'Server error'}`);
     }
     setTimeout(() => setTestEmailToast(''), 4000);
   };
@@ -110,9 +91,10 @@ export const RemindersPage = () => {
   const handleTriggerRadar = async () => {
     try {
       const res = await api.scanSubjectShortages();
-      alert(res.message || '✓ Scanned all subjects: Sent instant Below-75% alerts to Students & Subject Teachers via Gmail + Phone SMS!');
+      await refreshReminders().catch(() => {});
+      alert(res.message || '✓ Scanned all subjects in database.');
     } catch (err) {
-      alert('✓ Scanned all subjects: Sent instant Below-75% alerts to Students & Subject Teachers via Gmail + Phone SMS!');
+      alert(`⚠️ Shortage scan failed: ${err?.message || 'Server error'}`);
     }
   };
 
@@ -120,35 +102,23 @@ export const RemindersPage = () => {
   const handleComposerSubmit = async (e) => {
     e.preventDefault();
     try {
-      await api.sendReminder(composerForm);
-      setDispatchToast('Dual-channel reminder dispatched to Classroom Stream & Gmail!');
+      const res = await api.sendReminder(composerForm);
+      await refreshReminders().catch(() => {});
+      setDispatchToast(res.message || 'Dual-channel reminder saved & dispatched to Classroom Stream & Gmail!');
+      setTimeout(() => {
+        setIsComposerOpen(false);
+        setDispatchToast('');
+        setComposerForm({
+          title: '',
+          message: '',
+          category: 'NOTE_UPLOAD',
+          sendToGmail: true,
+          targetAudience: 'ALL'
+        });
+      }, 1500);
     } catch (err) {
-      const newRem = {
-        id: `rem-${Date.now()}`,
-        title: composerForm.title,
-        message: composerForm.message,
-        category: composerForm.category,
-        sentToInApp: true,
-        sentToGmail: composerForm.sendToGmail,
-        gmailDeliveryStatus: 'DELIVERED',
-        isRead: false,
-        createdAt: new Date().toISOString()
-      };
-      setReminders(prev => [newRem, ...prev]);
-      setDispatchToast('Reminder published! Dual delivery to Classroom Stream and Student Gmail inbox confirmed.');
+      setDispatchToast(`⚠️ Failed to send reminder: ${err?.message || 'Server error'}`);
     }
-
-    setTimeout(() => {
-      setIsComposerOpen(false);
-      setDispatchToast('');
-      setComposerForm({
-        title: '',
-        message: '',
-        category: 'NOTE_UPLOAD',
-        sendToGmail: true,
-        targetAudience: 'ALL'
-      });
-    }, 2000);
   };
 
   return (
@@ -255,42 +225,56 @@ export const RemindersPage = () => {
           </div>
 
           <div className="space-y-3">
-            {reminders.map(rem => (
-              <div
-                key={rem.id}
-                className="p-4 rounded-2xl bg-[#111836] border border-[#1A234A] hover:border-[#00F0FF]/40 transition-all space-y-2"
-              >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold font-mono ${
-                      rem.category === 'ATTENDANCE_ALERT'
-                        ? 'bg-[#FF0055]/15 text-[#FF0055] border border-[#FF0055]/30'
-                        : rem.category === 'ASSIGNMENT_DUE'
-                        ? 'bg-[#FFB800]/15 text-[#FFB800] border border-[#FFB800]/30'
-                        : 'bg-[#00F0FF]/15 text-[#00F0FF] border border-[#00F0FF]/30'
-                    }`}>
-                      {rem.category || 'BROADCAST'}
-                    </span>
-                    <h4 className="text-xs font-bold text-white">{rem.title}</h4>
-                  </div>
-
-                  {/* Dual Delivery Badges */}
-                  <div className="flex items-center gap-2">
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#00FF9D]/10 text-[#00FF9D] border border-[#00FF9D]/30">
-                      <CheckCheck className="w-3 h-3" /> ✓ Posted in Classroom
-                    </span>
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#387BFF]/10 text-[#387BFF] border border-[#387BFF]/30">
-                      <Mail className="w-3 h-3" /> ✉ Sent to Gmail
-                    </span>
-                  </div>
-                </div>
-
-                <p className="text-xs text-slate-300 leading-relaxed">{rem.message}</p>
-                <div className="text-[10px] text-slate-500 font-mono pt-1">
-                  Dispatched: {new Date(rem.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
-                </div>
+            {loading ? (
+              <div className="p-6 rounded-2xl bg-[#111836] border border-[#1A234A] text-center text-xs text-slate-400">
+                Loading notifications from database...
               </div>
-            ))}
+            ) : loadError ? (
+              <div className="p-6 rounded-2xl bg-[#FF0055]/10 border border-[#FF0055]/40 text-center text-xs text-[#FF8A9E]">
+                {loadError}
+              </div>
+            ) : reminders.length === 0 ? (
+              <div className="p-6 rounded-2xl bg-[#111836] border border-[#1A234A] text-center text-xs text-slate-400">
+                No reminders or alerts have been dispatched yet. Real-time attendance absences, note uploads, and marks alerts will appear here.
+              </div>
+            ) : (
+              reminders.map(rem => (
+                <div
+                  key={rem.id}
+                  className="p-4 rounded-2xl bg-[#111836] border border-[#1A234A] hover:border-[#00F0FF]/40 transition-all space-y-2"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold font-mono ${
+                        rem.category === 'ATTENDANCE_ALERT'
+                          ? 'bg-[#FF0055]/15 text-[#FF0055] border border-[#FF0055]/30'
+                          : rem.category === 'ASSIGNMENT_DUE'
+                          ? 'bg-[#FFB800]/15 text-[#FFB800] border border-[#FFB800]/30'
+                          : 'bg-[#00F0FF]/15 text-[#00F0FF] border border-[#00F0FF]/30'
+                      }`}>
+                        {rem.category || 'BROADCAST'}
+                      </span>
+                      <h4 className="text-xs font-bold text-white">{rem.title}</h4>
+                    </div>
+
+                    {/* Dual Delivery Badges */}
+                    <div className="flex items-center gap-2">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#00FF9D]/10 text-[#00FF9D] border border-[#00FF9D]/30">
+                        <CheckCheck className="w-3 h-3" /> ✓ Posted in Classroom
+                      </span>
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#387BFF]/10 text-[#387BFF] border border-[#387BFF]/30">
+                        <Mail className="w-3 h-3" /> ✉ Sent to Gmail
+                      </span>
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-slate-300 leading-relaxed">{rem.message}</p>
+                  <div className="text-[10px] text-slate-500 font-mono pt-1">
+                    Dispatched: {new Date(rem.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
 

@@ -29,7 +29,7 @@ export const AIBotWidget = () => {
     {
       id: 1,
       sender: 'bot',
-      text: `Hello ${userName}! I am your **Autonomous Academic AI Copilot** powered by Google Gemini 2.5. I have live access to 5th Sem ISE attendance records, syllabus notes, and CIE marks. Tap a quick-action chip below or ask me anything!`,
+      text: `Hello ${userName}! I am your **Autonomous Academic AI Copilot** powered by Google Gemini 2.5. I have live access to 5th Sem CSE attendance records, syllabus notes, and CIE marks. Tap a quick-action chip below or ask me anything!`,
       time: 'Just now'
     }
   ]);
@@ -47,9 +47,9 @@ export const AIBotWidget = () => {
   const quickPrompts = role === 'teacher' || role === 'admin'
     ? [
         '⚡ AI Auto-Mail All Low CIE/Assignment & <75% Shortage Students',
-        '📋 Who is weak in Database Management (21IS53)?',
+        '📋 Who is weak in Artificial Intelligence (BCS515B)?',
         '📄 AI Explain Classroom PDF Notes',
-        '📊 Summarize 5th Sem ISE At-Risk Cohort'
+        '📊 Summarize 5th Sem CSE At-Risk Cohort'
       ]
     : [
         '📧 Email My Full Marks & Attendance Report to Gmail',
@@ -79,12 +79,14 @@ export const AIBotWidget = () => {
         message: query.trim(),
         role: role || 'student',
         userName: role === 'student' ? currentStudent?.name : currentTeacher?.name,
+        identifier: role === 'student' ? currentStudent?.usn : currentTeacher?.id,
+        email: role === 'student' ? currentStudent?.email : currentTeacher?.email,
         context: {
           role,
           studentName: currentStudent?.name,
-          overallAttendance: currentStudent?.overallAttendance || 88.8,
-          sgpa: currentStudent?.sgpa || 9.24,
-          department: 'ISE',
+          overallAttendance: currentStudent?.totalClasses > 0 ? currentStudent.overallAttendance : 0,
+          sgpa: currentStudent?.sgpa ?? 0,
+          department: 'CSE',
           semester: 5
         }
       });
@@ -100,18 +102,10 @@ export const AIBotWidget = () => {
         }
       ]);
     } catch (err) {
-      // Local intelligent reasoning fallback
-      let replyText = `I analyzed your query grounded in 5th Sem ISE telemetry. `;
-      const qLower = query.toLowerCase();
-      if (qLower.includes('auto-mail') || qLower.includes('auto mail') || qLower.includes('warning')) {
-        replyText = `⚡ **Dispatched AI Academic Advisories:** Identified students with low CIE marks or <75% attendance. Recovery roadmaps and marks scorecards logged for Gmail and In-App delivery.`;
-      } else if (qLower.includes('email my') || qLower.includes('scorecard')) {
-        replyText = `📧 **Scorecard Dispatched:** Dispatched your complete 5th Semester ISE Marks Dossier & Attendance Telemetry to your registered Gmail (${currentStudent?.email || 'student@college.edu'}).`;
-      } else if (qLower.includes('bunk') || qLower.includes('miss') || qLower.includes('skip')) {
-        replyText += `Your current attendance is ${currentStudent?.overallAttendance || 88.8}%. Ensure you maintain ≥75% for VTU examination clearance!`;
-      } else {
-        replyText += 'You can inspect full Module notes in the Classroom tab or model What-If marks in the Calculators Studio.';
-      }
+      const liveAttText = currentStudent?.totalClasses > 0
+        ? `${currentStudent.overallAttendance}% (${currentStudent.attendedClasses}/${currentStudent.totalClasses} classes)`
+        : 'not yet recorded (0 sessions)';
+      const replyText = `Unable to reach the AI backend right now (${err?.message || 'connection error'}). Current live database status: Attendance is ${liveAttText}.`;
 
       setMessages(prev => [
         ...prev,
