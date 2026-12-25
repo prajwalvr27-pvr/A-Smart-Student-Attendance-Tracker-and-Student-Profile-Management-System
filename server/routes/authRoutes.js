@@ -1,6 +1,7 @@
 import express from 'express';
 import {
   login,
+  googleLogin,
   signup,
   getMe,
   getStudentDashboard,
@@ -25,6 +26,7 @@ import { protect, authorize } from '../middleware/authMiddleware.js';
 const router = express.Router();
 
 router.post('/login', login);
+router.post('/google', googleLogin);
 router.post('/signup', signup);
 router.post('/register', signup);
 router.get('/me', protect, getMe);

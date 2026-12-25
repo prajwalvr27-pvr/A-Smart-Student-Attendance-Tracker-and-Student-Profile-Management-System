@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken';
+import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { PrismaClient } from '@prisma/client';
 import { asyncHandler } from '../middleware/errorMiddleware.js';
@@ -320,6 +321,177 @@ export const login = asyncHandler(async (req, res) => {
       taughtClassrooms: user.role === 'TEACHER'
         ? allClassrooms.map((c) => ({ id: c.id, code: c.code, name: c.name }))
         : undefined,
+      skills: user.skills ? user.skills.split(',').map((s) => s.trim()).filter(Boolean) : [],
+      achievements: user.achievements ? user.achievements.split(',').map((s) => s.trim()).filter(Boolean) : [],
+      gmailAlertsEnabled: user.gmailAlertsEnabled,
+      studentDossier,
+      token
+    }
+  });
+});
+
+// @desc    Authenticate or auto-register Student/Teacher via verified Firebase Google ID Token
+// @route   POST /api/auth/google
+// @access  Public
+export const googleLogin = asyncHandler(async (req, res) => {
+  const { idToken, role = 'STUDENT' } = req.body;
+
+  if (!idToken || typeof idToken !== 'string') {
+    res.status(400);
+    throw new Error('Firebase Google ID token is required.');
+  }
+
+  const firebaseApiKey = (process.env.FIREBASE_API_KEY || process.env.VITE_FIREBASE_API_KEY || '').trim();
+  const expectedProjectId = (process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || 'smart-student-tracker-54d6f').trim();
+
+  if (!firebaseApiKey) {
+    res.status(500);
+    throw new Error('Firebase API key is not configured on the server.');
+  }
+
+  // Verify the ID token directly with Firebase Identity Toolkit
+  const verifyRes = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseApiKey)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken }),
+      signal: AbortSignal.timeout(10000)
+    }
+  );
+
+  const verifyJson = await verifyRes.json().catch(() => ({}));
+  if (!verifyRes.ok || !Array.isArray(verifyJson?.users) || verifyJson.users.length === 0) {
+    res.status(401);
+    throw new Error(verifyJson?.error?.message || 'Invalid or expired Firebase Google token.');
+  }
+
+  const fbUser = verifyJson.users[0];
+
+  // Confirm token audience matches our Firebase project
+  try {
+    const parts = idToken.split('.');
+    if (parts.length === 3) {
+      const payloadJson = Buffer.from(parts[1], 'base64url').toString('utf8');
+      const payload = JSON.parse(payloadJson);
+      if (expectedProjectId && payload.aud && payload.aud !== expectedProjectId) {
+        res.status(401);
+        throw new Error('Google token does not belong to this Firebase project.');
+      }
+    }
+  } catch (err) {
+    if (res.statusCode === 401) throw err;
+  }
+
+  const cleanEmail = String(fbUser.email || '').trim().toLowerCase();
+  if (!cleanEmail || !fbUser.emailVerified) {
+    res.status(401);
+    throw new Error('Please use a verified Google email account.');
+  }
+
+  const displayName = String(fbUser.displayName || cleanEmail.split('@')[0] || 'Google User').trim();
+  const requestedRole = String(role || 'STUDENT').trim().toUpperCase();
+
+  let user = await prisma.user.findUnique({ where: { email: cleanEmail } });
+  let isNewAccount = false;
+
+  if (!user) {
+    // Auto-provision new Student or Teacher account (never auto-create ADMIN)
+    const assignedRole = requestedRole === 'TEACHER' ? 'TEACHER' : 'STUDENT';
+    let identifier = '';
+    if (assignedRole === 'STUDENT') {
+      const existingCount = await prisma.user.count({ where: { role: 'STUDENT' } });
+      let num = Math.max(54, existingCount + 2);
+      identifier = `4SU24IS${String(num).padStart(3, '0')}`;
+      while (await prisma.user.findUnique({ where: { identifier } })) {
+        num++;
+        identifier = `4SU24IS${String(num).padStart(3, '0')}`;
+      }
+    } else {
+      let num = Math.floor(200 + Math.random() * 700);
+      identifier = `FAC-ISE-${num}`;
+      while (await prisma.user.findUnique({ where: { identifier } })) {
+        num = Math.floor(200 + Math.random() * 799);
+        identifier = `FAC-ISE-${num}`;
+      }
+    }
+
+    const randomPassword = crypto.randomBytes(24).toString('hex');
+    const passwordHash = await bcrypt.hash(randomPassword, 10);
+
+    user = await prisma.user.create({
+      data: {
+        name: displayName,
+        email: cleanEmail,
+        identifier,
+        passwordHash,
+        role: assignedRole,
+        department: 'ISE',
+        semester: 5,
+        section: 'A',
+        phone: null,
+        skills: assignedRole === 'TEACHER' ? 'Assistant Professor' : '',
+        achievements: '',
+        activities: '[]',
+        gmailAlertsEnabled: true
+      }
+    });
+    isNewAccount = true;
+
+    await prisma.reminderNotification.create({
+      data: {
+        recipientId: user.id,
+        title: 'Welcome via Google Sign-In!',
+        message: `Your ${user.role.toLowerCase()} account (${user.identifier}) was created and linked to ${user.email}.`,
+        category: 'ANNOUNCEMENT',
+        sentToInApp: true,
+        sentToGmail: true,
+        gmailDeliveryStatus: 'DELIVERED'
+      }
+    });
+
+    emailService.sendEmail({
+      to: user.email,
+      subject: 'Welcome to Smart Student Tracker — Google Sign-In Active!',
+      html: `
+        <div style="font-family: Arial, sans-serif; background: #050814; color: #FFFFFF; padding: 24px; border-radius: 16px; border: 1px solid #00F0FF;">
+          <h2 style="color: #00F0FF; margin-top: 0;">Welcome, ${user.name}!</h2>
+          <p>Your <strong>${user.role}</strong> account (${user.identifier}) is now active via Google Sign-In.</p>
+        </div>
+      `
+    }).catch(() => {});
+  }
+
+  const token = generateToken(user.id);
+  const studentDossier = user.role === 'STUDENT' ? await buildStudentDossier(user.id) : null;
+
+  let allClassrooms = [];
+  if (user.role === 'TEACHER') {
+    allClassrooms = await prisma.subjectClassroom.findMany({
+      orderBy: { code: 'asc' },
+      select: { id: true, code: true, name: true }
+    });
+  }
+
+  res.status(isNewAccount ? 201 : 200).json({
+    success: true,
+    isNewAccount,
+    message: isNewAccount
+      ? `Account created with Google! Welcome, ${user.name} (${user.identifier}).`
+      : `Welcome back, ${user.name}!`,
+    data: {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      identifier: user.identifier,
+      role: user.role.toLowerCase(),
+      department: user.department,
+      semester: user.semester,
+      section: user.section,
+      phone: user.phone || '',
+      connectedSubjectCode: user.role === 'TEACHER' ? (allClassrooms[0]?.code || 'BCS501') : null,
+      connectedClassroomId: user.role === 'TEACHER' ? (allClassrooms[0]?.id || null) : null,
+      taughtClassrooms: user.role === 'TEACHER' ? allClassrooms : undefined,
       skills: user.skills ? user.skills.split(',').map((s) => s.trim()).filter(Boolean) : [],
       achievements: user.achievements ? user.achievements.split(',').map((s) => s.trim()).filter(Boolean) : [],
       gmailAlertsEnabled: user.gmailAlertsEnabled,

@@ -1,4 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { signInWithPopup, signOut as firebaseSignOut } from 'firebase/auth';
+import { auth as firebaseAuth, googleProvider } from '../config/firebase';
 import { api } from '../services/api';
 import { INITIAL_STUDENTS, SUBJECT_LIST, evaluateSubjectMarks } from '../data/studentsRoster';
 
@@ -411,7 +413,91 @@ export const AppProvider = ({ children }) => {
     return userData;
   };
 
+  const applyAuthenticatedUser = (userData) => {
+    const verifiedRole = userData.role;
+
+    localStorage.setItem('sst_token', userData.token);
+    localStorage.setItem('sst_authenticated', 'true');
+    localStorage.setItem('sst_auth_role', verifiedRole);
+    localStorage.setItem('sst_role', verifiedRole);
+
+    setIsAuthenticated(true);
+    setAuthRole(verifiedRole);
+    setRole(verifiedRole);
+
+    if (verifiedRole === 'student') {
+      if (userData.studentDossier) {
+        hydrateStudentDossier(userData.studentDossier);
+      } else {
+        setActiveStudentUSN(userData.identifier);
+        setActiveStudentEmail(userData.email);
+        localStorage.setItem('sst_active_student_usn', userData.identifier);
+        localStorage.setItem('sst_active_student_email', userData.email);
+      }
+      api.getStudentDashboard()
+        .then(dash => {
+          if (dash.data?.student) hydrateStudentDossier(dash.data.student);
+          if (Array.isArray(dash.data?.notifications)) {
+            setNotifications(
+              dash.data.notifications.map(n => ({
+                id: n.id,
+                title: n.title,
+                message: n.message,
+                type: n.category === 'ATTENDANCE_ALERT' ? 'warning' : 'info',
+                time: new Date(n.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }),
+                read: n.isRead
+              }))
+            );
+          }
+        })
+        .catch(() => {});
+    } else if (verifiedRole === 'teacher') {
+      setActiveTeacherId(userData.identifier);
+      localStorage.setItem('sst_active_teacher_id', userData.identifier);
+      setActiveTeacherSubject(userData.connectedSubjectCode || 'BCS501');
+      syncAllFromDatabase();
+    } else if (verifiedRole === 'admin') {
+      syncAllFromDatabase();
+    }
+
+    triggerSyncPulse();
+    return userData;
+  };
+
+  const loginWithGoogle = async (selectedRole = 'student') => {
+    if (!firebaseAuth || !googleProvider) {
+      throw new Error('Firebase Auth is not initialized. Check your .env Firebase configuration.');
+    }
+    try {
+      const credential = await signInWithPopup(firebaseAuth, googleProvider);
+      const idToken = await credential.user.getIdToken();
+      const res = await api.googleLogin({
+        idToken,
+        role: selectedRole === 'teacher' ? 'TEACHER' : 'STUDENT'
+      });
+      return applyAuthenticatedUser(res.data);
+    } catch (err) {
+      const code = err?.code || '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        throw new Error('Google Sign-In popup was closed before completing.');
+      }
+      if (code === 'auth/popup-blocked') {
+        throw new Error('Popup blocked by browser. Please allow popups for this site and try again.');
+      }
+      if (code === 'auth/operation-not-allowed') {
+        throw new Error('Enable "Google" sign-in provider in Firebase Console → Authentication → Sign-in method.');
+      }
+      if (code === 'auth/unauthorized-domain') {
+        throw new Error(`Add "${window.location.hostname}" to Authorized Domains in Firebase Console → Authentication → Settings.`);
+      }
+      throw new Error(err?.message || 'Google Sign-In failed. Please try again.');
+    }
+  };
+
   const logout = () => {
+    if (firebaseAuth) {
+      firebaseSignOut(firebaseAuth).catch(() => {});
+    }
     localStorage.removeItem('sst_token');
     localStorage.removeItem('sst_authenticated');
     localStorage.removeItem('sst_auth_role');
@@ -1147,6 +1233,7 @@ export const AppProvider = ({ children }) => {
         role,
         switchRole,
         login,
+        loginWithGoogle,
         signup,
         logout,
         students,

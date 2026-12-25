@@ -22,7 +22,8 @@ import { ThemeToggle } from '../components/common/ThemeToggle';
 export const LoginPage = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { login, signup, isAuthenticated, authRole } = useApp();
+  const { login, loginWithGoogle, signup, isAuthenticated, authRole } = useApp();
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false);
 
   const initialMode = searchParams.get('mode') === 'signup' ? 'signup' : 'login';
   const [authMode, setAuthMode] = useState(initialMode); // 'login' | 'signup'
@@ -129,6 +130,23 @@ export const LoginPage = () => {
     setIdentifier(target.defaultId);
     setPassword(target.defaultPass);
     setErrorMessage('');
+  };
+
+  const handleGoogleSignIn = async () => {
+    setErrorMessage('');
+    setSuccessMessage('');
+    setIsGoogleLoading(true);
+    try {
+      const userData = await loginWithGoogle(selectedRole);
+      setSuccessMessage(`Signed in with Google as ${userData.name} (${userData.email})!`);
+      setTimeout(() => navigate('/dashboard'), 300);
+    } catch (err) {
+      setIsShaking(true);
+      setErrorMessage(err?.message || 'Google Sign-In failed.');
+      setTimeout(() => setIsShaking(false), 600);
+    } finally {
+      setIsGoogleLoading(false);
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -431,6 +449,40 @@ export const LoginPage = () => {
                 <span>{successMessage}</span>
               </div>
             )}
+
+            {/* Firebase Google Sign-In Button (Sign In & Sign Up) */}
+            <div className="mb-4 space-y-3">
+              <button
+                type="button"
+                onClick={handleGoogleSignIn}
+                disabled={isGoogleLoading || isLoading}
+                className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-100 text-slate-900 font-bold text-xs sm:text-sm flex items-center justify-center gap-2.5 shadow-lg transition-all transform hover:-translate-y-0.5 disabled:opacity-60"
+              >
+                {isGoogleLoading ? (
+                  <span className="w-4 h-4 rounded-full border-2 border-slate-700 border-t-transparent animate-spin" />
+                ) : (
+                  <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z" />
+                    <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z" />
+                    <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z" />
+                    <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z" />
+                  </svg>
+                )}
+                <span>
+                  {isGoogleLoading
+                    ? 'Connecting to Google...'
+                    : authMode === 'signup'
+                      ? `Sign up with Google (${selectedRole === 'teacher' ? 'Teacher' : 'Student'})`
+                      : 'Continue with Google'}
+                </span>
+              </button>
+
+              <div className="flex items-center gap-3 text-[10px] font-mono uppercase tracking-wider text-slate-500">
+                <div className="flex-1 h-px bg-[#1A234A]" />
+                <span>or continue with email / id</span>
+                <div className="flex-1 h-px bg-[#1A234A]" />
+              </div>
+            </div>
 
             {/* SIGN UP WITH GMAIL FORM */}
             {authMode === 'signup' ? (
