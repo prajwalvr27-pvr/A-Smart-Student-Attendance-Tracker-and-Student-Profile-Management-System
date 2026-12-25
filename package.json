@@ -12,6 +12,7 @@
     "postinstall": "node patch-rollup.cjs"
   },
   "dependencies": {
+    "@dataconnect/generated": "file:src/dataconnect-generated",
     "@google/genai": "^3.12.0",
     "@prisma/client": "^5.22.0",
     "@rollup/wasm-node": "^4.68.8",
