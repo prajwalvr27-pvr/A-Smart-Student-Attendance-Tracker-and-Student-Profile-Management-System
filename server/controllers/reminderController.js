@@ -241,6 +241,29 @@ export const markAsRead = asyncHandler(async (req, res) => {
   res.status(200).json({ success: true, data: updated });
 });
 
+// @desc    Update a reminder notification (Admin / Teacher)
+// @route   PUT /api/reminders/:id
+// @access  Private (Admin, Teacher)
+export const updateReminder = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const { title, message, category, isRead } = req.body;
+  const existing = await prisma.reminderNotification.findUnique({ where: { id } });
+  if (!existing) {
+    res.status(404);
+    throw new Error('Reminder not found');
+  }
+  const updated = await prisma.reminderNotification.update({
+    where: { id },
+    data: {
+      title: title !== undefined ? String(title).trim() : undefined,
+      message: message !== undefined ? String(message).trim() : undefined,
+      category: category !== undefined ? String(category).trim() : undefined,
+      isRead: isRead !== undefined ? Boolean(isRead) : undefined
+    }
+  });
+  res.status(200).json({ success: true, message: 'Reminder updated.', data: updated });
+});
+
 // @desc    Delete a single reminder notification (Admin / Teacher)
 // @route   DELETE /api/reminders/:id
 // @access  Private (Admin, Teacher)

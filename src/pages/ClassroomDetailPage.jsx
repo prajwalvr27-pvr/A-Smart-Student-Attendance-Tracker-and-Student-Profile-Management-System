@@ -335,7 +335,7 @@ export const ClassroomDetailPage = () => {
     });
   };
 
-  // Launch Full PDF Analyzer with Gemini 2.5 Flash
+  // Launch Full PDF Analyzer with Gemini Helium
   const handleOpenPdfAnalyzer = async (material) => {
     setPdfAnalyzerModal({
       open: true,
@@ -1330,7 +1330,7 @@ export const ClassroomDetailPage = () => {
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-mono font-bold text-[#00F0FF]">AI MULTIMODAL PDF ANALYZER</span>
                     <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-[#00FF9D]/15 text-[#00FF9D] border border-[#00FF9D]/30">
-                      {pdfAnalyzerModal.modelUsed || 'Gemini 2.5 Flash'}
+                      {pdfAnalyzerModal.modelUsed || 'Gemini Helium'}
                     </span>
                   </div>
                   <h3 className="text-sm sm:text-base font-bold text-white tracking-tight mt-0.5 truncate max-w-md">

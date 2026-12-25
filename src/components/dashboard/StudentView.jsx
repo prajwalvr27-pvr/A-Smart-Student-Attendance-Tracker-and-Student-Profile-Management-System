@@ -71,6 +71,7 @@ export const StudentView = () => {
     currentStudent,
     updateStudentProfile,
     deleteStudent,
+    createAttendanceRecord,
     updateAttendanceRecord,
     deleteAttendanceRecord,
     updateStudentMarks,
@@ -95,6 +96,14 @@ export const StudentView = () => {
   const [newActivityForm, setNewActivityForm] = useState({ category: 'Academic & Labs', title: '', detail: '', date: new Date().toISOString().split('T')[0], status: 'Completed' });
   const [isAlertModalOpen, setIsAlertModalOpen] = useState(false);
   const [alertForm, setAlertForm] = useState({ title: '', message: '', sendToGmail: true });
+  const [isAddAttOpen, setIsAddAttOpen] = useState(false);
+  const [addAttForm, setAddAttForm] = useState({
+    subjectCode: 'BCS501',
+    date: new Date().toISOString().split('T')[0],
+    session: 'Morning',
+    status: 'PRESENT'
+  });
+  const [profileEditError, setProfileEditError] = useState('');
 
   // Active student reference (strictly locked to authenticated student's own profile)
   const student = currentStudent || students[0];
@@ -123,21 +132,43 @@ export const StudentView = () => {
 
   const handleSaveAdminProfile = async (e) => {
     e.preventDefault();
-    await updateStudentProfile(student.usn, {
-      usn: editProfileForm.usn,
-      name: editProfileForm.name,
-      email: editProfileForm.email,
-      phone: editProfileForm.phone,
-      department: editProfileForm.department,
-      semester: Number(editProfileForm.semester),
-      section: editProfileForm.section,
-      skills: editProfileForm.skills.split(',').map(s => s.trim()).filter(Boolean),
-      achievements: editProfileForm.achievements.split(',').map(s => s.trim()).filter(Boolean),
-      gmailAlertsEnabled: Boolean(editProfileForm.gmailAlertsEnabled),
-      ...(editProfileForm.newPassword?.trim() ? { newPassword: editProfileForm.newPassword.trim() } : {})
-    });
-    setIsEditProfileOpen(false);
-    showAdminToast(`✓ Updated student profile for ${editProfileForm.name}.`);
+    setProfileEditError('');
+    try {
+      await updateStudentProfile(student.usn, {
+        usn: editProfileForm.usn,
+        name: editProfileForm.name,
+        email: editProfileForm.email,
+        phone: editProfileForm.phone,
+        department: editProfileForm.department,
+        semester: Number(editProfileForm.semester),
+        section: editProfileForm.section,
+        skills: editProfileForm.skills.split(',').map(s => s.trim()).filter(Boolean),
+        achievements: editProfileForm.achievements.split(',').map(s => s.trim()).filter(Boolean),
+        gmailAlertsEnabled: Boolean(editProfileForm.gmailAlertsEnabled),
+        ...(editProfileForm.newPassword?.trim() ? { newPassword: editProfileForm.newPassword.trim() } : {})
+      });
+      setIsEditProfileOpen(false);
+      showAdminToast(`✓ Updated student profile for ${editProfileForm.name} (${editProfileForm.usn}).`);
+    } catch (err) {
+      setProfileEditError(err?.message || 'Could not update student profile.');
+    }
+  };
+
+  const handleAddStudentAttendance = async (e) => {
+    e.preventDefault();
+    try {
+      await createAttendanceRecord({
+        usn: student.usn,
+        subjectCode: addAttForm.subjectCode,
+        date: addAttForm.date,
+        session: addAttForm.session,
+        status: addAttForm.status
+      });
+      setIsAddAttOpen(false);
+      showAdminToast(`✓ Added ${addAttForm.status} attendance for ${student.usn} (${addAttForm.subjectCode}).`);
+    } catch (err) {
+      showAdminToast(`⚠️ ${err?.message || 'Failed to add attendance record.'}`);
+    }
   };
 
   const openEditMarksModal = (sub, evaluated) => {
@@ -741,6 +772,24 @@ export const StudentView = () => {
                 <option value="PRESENT">Present Only</option>
                 <option value="ABSENT">Absent Only</option>
               </select>
+
+              {isAdminInspecting && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddAttForm({
+                      subjectCode: subjects[0]?.code || 'BCS501',
+                      date: new Date().toISOString().split('T')[0],
+                      session: 'Morning',
+                      status: 'PRESENT'
+                    });
+                    setIsAddAttOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-bold bg-[#00FF9D] text-[#050814] hover:bg-[#31ffb0] transition-all"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Add Attendance
+                </button>
+              )}
             </div>
           </div>
 
@@ -1169,6 +1218,11 @@ export const StudentView = () => {
                 <X className="w-4 h-4" />
               </button>
             </div>
+            {profileEditError && (
+              <div className="p-2.5 rounded-xl bg-[#FF0055]/15 border border-[#FF0055]/40 text-[#FF8A9E] font-semibold">
+                {profileEditError}
+              </div>
+            )}
             <form onSubmit={handleSaveAdminProfile} className="space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -1318,6 +1372,52 @@ export const StudentView = () => {
               <div className="flex justify-end gap-2 pt-3 border-t border-[#1A234A]">
                 <button type="button" onClick={() => setIsAddActivityOpen(false)} className="px-4 py-2 rounded-xl bg-[#111836] text-slate-300">Cancel</button>
                 <button type="submit" className="px-5 py-2 rounded-xl font-bold bg-[#00FF9D] text-[#050814]">Add Activity</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Admin Add Attendance Record Modal */}
+      {isAdminInspecting && isAddAttOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+          <div className="w-full max-w-md bg-[#0B1026] border border-[#00FF9D]/40 rounded-2xl p-6 space-y-4 shadow-2xl text-xs">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-white">Add Attendance for {student.name}</h3>
+              <button type="button" onClick={() => setIsAddAttOpen(false)} className="text-slate-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleAddStudentAttendance} className="space-y-3">
+              <div>
+                <label className="text-slate-400 block mb-1">Subject</label>
+                <select value={addAttForm.subjectCode} onChange={(e) => setAddAttForm({ ...addAttForm, subjectCode: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white">
+                  {subjects.map(s => (
+                    <option key={s.code} value={s.code}>{s.code} — {s.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-slate-400 block mb-1">Date</label>
+                  <input type="date" required value={addAttForm.date} onChange={(e) => setAddAttForm({ ...addAttForm, date: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white font-mono" />
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">Session</label>
+                  <input type="text" value={addAttForm.session} onChange={(e) => setAddAttForm({ ...addAttForm, session: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+                </div>
+              </div>
+              <div>
+                <label className="text-slate-400 block mb-1">Status</label>
+                <select value={addAttForm.status} onChange={(e) => setAddAttForm({ ...addAttForm, status: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white">
+                  <option value="PRESENT">PRESENT</option>
+                  <option value="ABSENT">ABSENT</option>
+                  <option value="LATE">LATE</option>
+                </select>
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#1A234A]">
+                <button type="button" onClick={() => setIsAddAttOpen(false)} className="px-4 py-2 rounded-xl bg-[#111836] text-slate-300">Cancel</button>
+                <button type="submit" className="px-5 py-2 rounded-xl font-bold bg-[#00FF9D] text-[#050814]">Add Record</button>
               </div>
             </form>
           </div>

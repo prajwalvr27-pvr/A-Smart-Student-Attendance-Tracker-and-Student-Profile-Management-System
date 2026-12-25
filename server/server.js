@@ -59,7 +59,7 @@ app.get('/api/health', (req, res) => {
     timestamp: new Date().toISOString(),
     database: 'SQLite (Prisma)',
     emailDelivery: process.env.GMAIL_USER ? 'LIVE_GMAIL_ACTIVE' : 'SIMULATED_DEV_READY',
-    aiEngine: process.env.GEMINI_API_KEY ? 'GEMINI_ONLINE' : 'LOCAL_INTELLIGENCE_ONLINE'
+    aiEngine: process.env.GEMINI_API_KEY ? 'GEMINI_HELIUM_LIVE' : 'LOCAL_INTELLIGENCE_ONLINE'
   });
 });
 

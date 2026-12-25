@@ -97,7 +97,7 @@ export const AppProvider = ({ children }) => {
     const saved = localStorage.getItem('sst_students');
     const savedVer = localStorage.getItem('sst_roster_version');
     if (
-      savedVer !== 'sdmit_ise_clean_v7' ||
+      savedVer !== 'sdmit_ise_fresh_att_v8' ||
       !saved ||
       !saved.includes('4SU24IS001') ||
       saved.includes('4SU24CS') ||
@@ -105,7 +105,7 @@ export const AppProvider = ({ children }) => {
       saved.includes('97.5') ||
       saved.includes('1MS21IS')
     ) {
-      localStorage.setItem('sst_roster_version', 'sdmit_ise_clean_v7');
+      localStorage.setItem('sst_roster_version', 'sdmit_ise_fresh_att_v8');
       localStorage.setItem('sst_students', JSON.stringify(INITIAL_STUDENTS));
       return INITIAL_STUDENTS;
     }
@@ -360,6 +360,57 @@ export const AppProvider = ({ children }) => {
     }
   };
 
+  const signup = async (signupData) => {
+    const res = await api.signup(signupData);
+    const userData = res.data;
+    const verifiedRole = userData.role;
+
+    localStorage.setItem('sst_token', userData.token);
+    localStorage.setItem('sst_authenticated', 'true');
+    localStorage.setItem('sst_auth_role', verifiedRole);
+    localStorage.setItem('sst_role', verifiedRole);
+
+    setIsAuthenticated(true);
+    setAuthRole(verifiedRole);
+    setRole(verifiedRole);
+
+    if (verifiedRole === 'student') {
+      if (userData.studentDossier) {
+        hydrateStudentDossier(userData.studentDossier);
+      } else {
+        setActiveStudentUSN(userData.identifier);
+        setActiveStudentEmail(userData.email);
+        localStorage.setItem('sst_active_student_usn', userData.identifier);
+        localStorage.setItem('sst_active_student_email', userData.email);
+      }
+      api.getStudentDashboard()
+        .then(dash => {
+          if (dash.data?.student) hydrateStudentDossier(dash.data.student);
+          if (Array.isArray(dash.data?.notifications)) {
+            setNotifications(
+              dash.data.notifications.map(n => ({
+                id: n.id,
+                title: n.title,
+                message: n.message,
+                type: n.category === 'ATTENDANCE_ALERT' ? 'warning' : 'info',
+                time: new Date(n.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }),
+                read: n.isRead
+              }))
+            );
+          }
+        })
+        .catch(() => {});
+    } else if (verifiedRole === 'teacher') {
+      setActiveTeacherId(userData.identifier);
+      localStorage.setItem('sst_active_teacher_id', userData.identifier);
+      setActiveTeacherSubject(userData.connectedSubjectCode || 'BCS501');
+      syncAllFromDatabase();
+    }
+
+    triggerSyncPulse();
+    return userData;
+  };
+
   const logout = () => {
     localStorage.removeItem('sst_token');
     localStorage.removeItem('sst_authenticated');
@@ -385,18 +436,27 @@ export const AppProvider = ({ children }) => {
           ? { ...student, ...(updatedDossier || updatedFields) }
           : student
       )));
+      if (updatedDossier?.usn && activeStudentUSN === usn && updatedDossier.usn !== usn) {
+        setActiveStudentUSN(updatedDossier.usn);
+        localStorage.setItem('sst_active_student_usn', updatedDossier.usn);
+      }
+      if (updatedDossier?.role && updatedDossier.role !== 'student') {
+        await syncAllFromDatabase();
+      }
       addNotification({
         title: 'Student Profile Updated',
-        message: `Profile details for USN ${usn} committed to database.`,
+        message: `Profile details for USN ${updatedDossier?.usn || usn} committed to database.`,
         type: 'success'
       });
       triggerSyncPulse();
+      return res;
     } catch (err) {
       addNotification({
         title: 'Update Failed',
         message: err.message || 'Could not update student in database.',
         type: 'warning'
       });
+      throw err;
     }
   };
 
@@ -413,12 +473,14 @@ export const AppProvider = ({ children }) => {
         });
         triggerSyncPulse();
       }
+      return res;
     } catch (err) {
       addNotification({
         title: 'Enrollment Failed',
         message: err.message || 'Could not enroll student in database.',
         type: 'warning'
       });
+      throw err;
     }
   };
 
@@ -426,7 +488,7 @@ export const AppProvider = ({ children }) => {
   const deleteStudent = async (usn) => {
     const target = students.find(s => s.usn === usn);
     try {
-      await api.deleteStudent(usn);
+      const res = await api.deleteStudent(usn);
       setStudents(prev => prev.filter(s => s.usn !== usn));
       addNotification({
         title: 'Student Record Removed',
@@ -434,12 +496,14 @@ export const AppProvider = ({ children }) => {
         type: 'warning'
       });
       triggerSyncPulse();
+      return res;
     } catch (err) {
       addNotification({
         title: 'Removal Failed',
         message: err.message || 'Could not delete student from database.',
         type: 'warning'
       });
+      throw err;
     }
   };
 
@@ -967,6 +1031,27 @@ export const AppProvider = ({ children }) => {
     }
   };
 
+  const createAttendanceRecord = async (payload) => {
+    try {
+      const res = await api.createAttendanceRecord(payload);
+      await syncAllFromDatabase();
+      addNotification({
+        title: 'Attendance Record Added',
+        message: res?.message || 'Attendance entry added to database.',
+        type: 'success'
+      });
+      triggerSyncPulse();
+      return res;
+    } catch (err) {
+      addNotification({
+        title: 'Attendance Add Failed',
+        message: err.message || 'Could not add attendance record.',
+        type: 'warning'
+      });
+      throw err;
+    }
+  };
+
   const updateAttendanceRecord = async (recordId, payload) => {
     try {
       const res = await api.updateAttendanceRecord(recordId, payload);
@@ -1062,6 +1147,7 @@ export const AppProvider = ({ children }) => {
         role,
         switchRole,
         login,
+        signup,
         logout,
         students,
         teachers,
@@ -1081,6 +1167,7 @@ export const AppProvider = ({ children }) => {
         deleteStudent,
         markAttendanceRoster,
         markSingleStudentAttendance,
+        createAttendanceRecord,
         updateAttendanceRecord,
         deleteAttendanceRecord,
         updateStudentMarks,

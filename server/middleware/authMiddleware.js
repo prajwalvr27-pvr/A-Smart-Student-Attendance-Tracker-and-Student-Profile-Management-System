@@ -72,6 +72,36 @@ export const protect = async (req, res, next) => {
   });
 };
 
+// Optional JWT auth: attaches req.user when a valid Bearer token is present, otherwise continues
+export const optionalProtect = async (req, res, next) => {
+  if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
+    try {
+      const token = req.headers.authorization.split(' ')[1];
+      const decoded = jwt.verify(token, JWT_SECRET);
+      const user = await prisma.user.findUnique({
+        where: { id: decoded.id },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          identifier: true,
+          role: true,
+          department: true,
+          semester: true,
+          section: true,
+          phone: true
+        }
+      });
+      if (user) {
+        req.user = user;
+      }
+    } catch {
+      // ignore invalid token on optional route
+    }
+  }
+  return next();
+};
+
 // Role-based authorization guard (ADMIN has unconditional superuser access)
 export const authorize = (...roles) => {
   return (req, res, next) => {

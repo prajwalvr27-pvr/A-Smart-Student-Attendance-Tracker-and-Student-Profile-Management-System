@@ -56,6 +56,7 @@ async function request(endpoint, options = {}) {
 export const api = {
   // Auth & Profile & Admin DB Governance
   login: (credentials) => request('/auth/login', { method: 'POST', body: JSON.stringify(credentials) }),
+  signup: (payload) => request('/auth/signup', { method: 'POST', body: JSON.stringify(payload) }),
   getMe: () => request('/auth/me'),
   getStudentDashboard: (studentId) => request(studentId ? `/auth/student-dashboard?usn=${encodeURIComponent(studentId)}` : '/auth/student-dashboard'),
   getAllStudents: () => request('/auth/students'),
@@ -66,7 +67,10 @@ export const api = {
   createTeacher: (data) => request('/auth/teachers', { method: 'POST', body: JSON.stringify(data) }),
   updateTeacher: (id, data) => request(`/auth/teachers/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteTeacher: (id) => request(`/auth/teachers/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  getAllUsers: () => request('/auth/users'),
+  createUserByAdmin: (data) => request('/auth/users', { method: 'POST', body: JSON.stringify(data) }),
   updateUserByAdmin: (id, data) => request(`/auth/users/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteUserByAdmin: (id) => request(`/auth/users/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   resetUserPassword: (id, password) => request(`/auth/users/${encodeURIComponent(id)}/password`, { method: 'PUT', body: JSON.stringify({ password }) }),
   updateProfile: (data) => request('/auth/profile', { method: 'PUT', body: JSON.stringify(data) }),
   sendTestGmail: () => request('/auth/test-gmail', { method: 'POST' }),
@@ -96,6 +100,7 @@ export const api = {
   updateMaterial: (materialId, data) => request(`/classrooms/materials/${encodeURIComponent(materialId)}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteMaterial: (materialId) => request(`/classrooms/materials/${encodeURIComponent(materialId)}`, { method: 'DELETE' }),
   addComment: (materialId, content) => request(`/classrooms/materials/${materialId}/comments`, { method: 'POST', body: JSON.stringify({ content }) }),
+  updateComment: (commentId, content) => request(`/classrooms/comments/${encodeURIComponent(commentId)}`, { method: 'PUT', body: JSON.stringify({ content }) }),
   deleteComment: (commentId) => request(`/classrooms/comments/${encodeURIComponent(commentId)}`, { method: 'DELETE' }),
 
   // Reminders & Notifications
@@ -104,12 +109,14 @@ export const api = {
   triggerShortageAlerts: () => request('/reminders/trigger-shortage-alerts', { method: 'POST' }),
   scanSubjectShortages: () => request('/reminders/scan-subject-shortages', { method: 'POST' }),
   markReminderRead: (id) => request(`/reminders/${id}/read`, { method: 'PUT' }),
+  updateReminder: (id, data) => request(`/reminders/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteReminder: (id) => request(`/reminders/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   clearReminders: (scope) => request(scope ? `/reminders?scope=${encodeURIComponent(scope)}` : '/reminders', { method: 'DELETE' }),
 
   // Attendance
   markAttendance: (data) => request('/attendance/mark', { method: 'POST', body: JSON.stringify(data) }),
   markSingleAttendance: (data) => request('/attendance/mark-single', { method: 'POST', body: JSON.stringify(data) }),
+  createAttendanceRecord: (data) => request('/attendance/record', { method: 'POST', body: JSON.stringify(data) }),
   updateAttendanceRecord: (id, data) => request(`/attendance/record/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteAttendanceRecord: (id) => request(`/attendance/record/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   getStudentAttendance: (studentId) => request(studentId ? `/attendance/student/${studentId}` : '/attendance/student'),
@@ -126,6 +133,7 @@ export const api = {
   calculateSgpaCgpa: (data) => request('/calculators/sgpa-cgpa', { method: 'POST', body: JSON.stringify(data) }),
 
   // AI Academic Engine
+  getAiStatus: () => request('/ai/status'),
   chatWithAi: (data) => request('/ai/chat', { method: 'POST', body: JSON.stringify(data) }),
   analyzeClassroomPdf: async (data) => {
     if (typeof FormData !== 'undefined' && data instanceof FormData) {

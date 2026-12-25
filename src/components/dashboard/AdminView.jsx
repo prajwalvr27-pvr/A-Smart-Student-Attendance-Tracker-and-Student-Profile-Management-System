@@ -66,6 +66,8 @@ export const AdminView = () => {
     addStudent,
     deleteStudent,
     updateStudentProfile,
+    createAttendanceRecord,
+    updateStudentMarks,
     addTeacher,
     updateTeacher,
     deleteTeacher,
@@ -75,12 +77,53 @@ export const AdminView = () => {
     exportStudentsCSV
   } = useApp();
 
-  const [activeTab, setActiveTab] = useState('students'); // 'students' | 'faculty' | 'subjects'
+  const [activeTab, setActiveTab] = useState('students'); // 'students' | 'faculty' | 'subjects' | 'users'
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDept, setSelectedDept] = useState('ALL');
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   const [adminToast, setAdminToast] = useState('');
+  const [modalError, setModalError] = useState('');
   const [isRunningAction, setIsRunningAction] = useState(false);
+
+  // All Users (including Admins)
+  const [allUsers, setAllUsers] = useState([]);
+  const [userSearch, setUserSearch] = useState('');
+  const [isUserModalOpen, setIsUserModalOpen] = useState(false);
+  const [editingUser, setEditingUser] = useState(null);
+  const [userForm, setUserForm] = useState({
+    identifier: '',
+    name: '',
+    email: '',
+    role: 'STUDENT',
+    phone: '',
+    department: 'ISE',
+    semester: 5,
+    section: 'A',
+    skills: '',
+    achievements: '',
+    gmailAlertsEnabled: true,
+    newPassword: ''
+  });
+
+  // Quick Attendance & Marks Modals from Admin Students Table
+  const [attModalStudent, setAttModalStudent] = useState(null);
+  const [attModalForm, setAttModalForm] = useState({
+    subjectCode: 'BCS501',
+    date: new Date().toISOString().split('T')[0],
+    session: 'Morning',
+    status: 'PRESENT'
+  });
+  const [marksModalStudent, setMarksModalStudent] = useState(null);
+  const [marksModalForm, setMarksModalForm] = useState({
+    subjectCode: 'BCS501',
+    assignTest1: 0,
+    ia1: 0,
+    assignTest2: 0,
+    ia2: 0,
+    labMarks: 0,
+    see: 0,
+    hasLab: false
+  });
 
   // Modal States
   const [isAddStudentOpen, setIsAddStudentOpen] = useState(false);
@@ -96,6 +139,7 @@ export const AdminView = () => {
     name: '',
     email: '',
     phone: '',
+    role: 'STUDENT',
     department: 'ISE',
     semester: 5,
     section: 'A',
@@ -107,18 +151,22 @@ export const AdminView = () => {
 
   // Faculty Form State
   const [facultyForm, setFacultyForm] = useState({
+    identifier: '',
     name: '',
     email: '',
+    role: 'TEACHER',
     department: 'ISE',
     designation: 'Assistant Professor',
     phone: '',
     subjects: '',
+    gmailAlertsEnabled: true,
     newPassword: ''
   });
 
   // Subject Form State
   const [subjectForm, setSubjectForm] = useState({
     code: '',
+    classCode: '',
     name: '',
     credits: 4,
     department: 'ISE',
@@ -126,6 +174,19 @@ export const AdminView = () => {
     faculty: '',
     teacherId: ''
   });
+
+  const loadAllUsers = async () => {
+    try {
+      const res = await api.getAllUsers();
+      if (Array.isArray(res?.data)) setAllUsers(res.data);
+    } catch {
+      // handled cleanly
+    }
+  };
+
+  React.useEffect(() => {
+    loadAllUsers();
+  }, [students.length, teachers.length]);
 
   const showToast = (msg) => {
     setAdminToast(msg);
@@ -188,61 +249,79 @@ export const AdminView = () => {
   // Handle Student Form Submit
   const handleStudentSubmit = async (e) => {
     e.preventDefault();
-    if (editingStudent) {
-      await updateStudentProfile(editingStudent.usn, {
-        usn: studentForm.usn,
-        name: studentForm.name,
-        email: studentForm.email,
-        phone: studentForm.phone,
-        department: studentForm.department,
-        semester: Number(studentForm.semester),
-        section: studentForm.section,
-        skills: typeof studentForm.skills === 'string' ? studentForm.skills.split(',').map(s => s.trim()).filter(Boolean) : studentForm.skills,
-        achievements: typeof studentForm.achievements === 'string' ? studentForm.achievements.split(',').map(s => s.trim()).filter(Boolean) : studentForm.achievements,
-        gmailAlertsEnabled: Boolean(studentForm.gmailAlertsEnabled),
-        ...(studentForm.newPassword?.trim() ? { newPassword: studentForm.newPassword.trim() } : {})
-      });
-      showToast(`✓ Updated student ${studentForm.name} (${studentForm.usn}).`);
-      setEditingStudent(null);
-      setIsAddStudentOpen(false);
-    } else {
-      await addStudent({
-        usn: studentForm.usn,
-        name: studentForm.name,
-        email: studentForm.email,
-        phone: studentForm.phone,
-        department: studentForm.department,
-        semester: Number(studentForm.semester),
-        section: studentForm.section,
-        skills: studentForm.skills ? studentForm.skills.split(',').map(s => s.trim()).filter(Boolean) : [],
-        achievements: studentForm.achievements ? studentForm.achievements.split(',').map(s => s.trim()).filter(Boolean) : []
-      });
-      showToast(`✓ Enrolled student ${studentForm.name} (${studentForm.usn}).`);
-      setIsAddStudentOpen(false);
-    }
+    setModalError('');
+    try {
+      const skillsArr = typeof studentForm.skills === 'string'
+        ? studentForm.skills.split(',').map(s => s.trim()).filter(Boolean)
+        : studentForm.skills;
+      const achArr = typeof studentForm.achievements === 'string'
+        ? studentForm.achievements.split(',').map(s => s.trim()).filter(Boolean)
+        : studentForm.achievements;
 
-    setStudentForm({
-      usn: '',
-      name: '',
-      email: '',
-      phone: '',
-      department: 'ISE',
-      semester: 5,
-      section: 'A',
-      skills: '',
-      achievements: '',
-      gmailAlertsEnabled: true,
-      newPassword: ''
-    });
+      if (editingStudent) {
+        await updateStudentProfile(editingStudent.usn, {
+          usn: studentForm.usn,
+          name: studentForm.name,
+          email: studentForm.email,
+          phone: studentForm.phone,
+          role: studentForm.role || 'STUDENT',
+          department: studentForm.department,
+          semester: Number(studentForm.semester),
+          section: studentForm.section,
+          skills: skillsArr,
+          achievements: achArr,
+          gmailAlertsEnabled: Boolean(studentForm.gmailAlertsEnabled),
+          ...(studentForm.newPassword?.trim() ? { newPassword: studentForm.newPassword.trim() } : {})
+        });
+        showToast(`✓ Updated student ${studentForm.name} (${studentForm.usn}).`);
+        setEditingStudent(null);
+      } else {
+        await addStudent({
+          usn: studentForm.usn,
+          name: studentForm.name,
+          email: studentForm.email,
+          phone: studentForm.phone,
+          department: studentForm.department,
+          semester: Number(studentForm.semester),
+          section: studentForm.section,
+          skills: skillsArr,
+          achievements: achArr,
+          gmailAlertsEnabled: Boolean(studentForm.gmailAlertsEnabled),
+          ...(studentForm.newPassword?.trim() ? { newPassword: studentForm.newPassword.trim() } : {})
+        });
+        showToast(`✓ Enrolled student ${studentForm.name} (${studentForm.usn}).`);
+      }
+
+      setIsAddStudentOpen(false);
+      await loadAllUsers();
+      setStudentForm({
+        usn: '',
+        name: '',
+        email: '',
+        phone: '',
+        role: 'STUDENT',
+        department: 'ISE',
+        semester: 5,
+        section: 'A',
+        skills: '',
+        achievements: '',
+        gmailAlertsEnabled: true,
+        newPassword: ''
+      });
+    } catch (err) {
+      setModalError(err?.message || 'Failed to save student record.');
+    }
   };
 
   const handleEditClick = (student) => {
+    setModalError('');
     setEditingStudent(student);
     setStudentForm({
       usn: student.usn,
       name: student.name,
       email: student.email,
       phone: student.phone || '',
+      role: 'STUDENT',
       department: student.department || 'ISE',
       semester: student.semester || 5,
       section: student.section || 'A',
@@ -255,14 +334,18 @@ export const AdminView = () => {
   };
 
   const handleEditFacultyClick = (fac) => {
+    setModalError('');
     setEditingFaculty(fac);
     setFacultyForm({
+      identifier: fac.id || '',
       name: fac.name || '',
       email: fac.email || '',
+      role: 'TEACHER',
       department: fac.department || 'ISE',
       designation: fac.designation || 'Assistant Professor',
       phone: fac.phone || '',
       subjects: Array.isArray(fac.subjects) ? fac.subjects.join(', ') : '',
+      gmailAlertsEnabled: fac.gmailAlertsEnabled !== false,
       newPassword: ''
     });
     setIsAddFacultyOpen(true);
@@ -271,18 +354,22 @@ export const AdminView = () => {
   // Handle Faculty Submit (Create or Update)
   const handleFacultySubmit = async (e) => {
     e.preventDefault();
+    setModalError('');
     const payload = {
+      identifier: facultyForm.identifier?.trim() || undefined,
       name: facultyForm.name,
       email: facultyForm.email,
+      role: editingFaculty ? facultyForm.role : 'TEACHER',
       department: facultyForm.department,
       designation: facultyForm.designation,
       phone: facultyForm.phone,
+      gmailAlertsEnabled: Boolean(facultyForm.gmailAlertsEnabled),
       subjects: facultyForm.subjects ? facultyForm.subjects.split(',').map(s => s.trim().toUpperCase()).filter(Boolean) : [],
       ...(facultyForm.newPassword?.trim() ? { newPassword: facultyForm.newPassword.trim() } : {})
     };
     try {
       if (editingFaculty) {
-        await updateTeacher(editingFaculty.id, payload);
+        await updateTeacher(editingFaculty.dbId || editingFaculty.id, payload);
         showToast(`✓ Updated faculty ${facultyForm.name}.`);
       } else {
         await addTeacher(payload);
@@ -290,25 +377,31 @@ export const AdminView = () => {
       }
       setIsAddFacultyOpen(false);
       setEditingFaculty(null);
+      await loadAllUsers();
       setFacultyForm({
+        identifier: '',
         name: '',
         email: '',
+        role: 'TEACHER',
         department: 'ISE',
         designation: 'Assistant Professor',
         phone: '',
         subjects: '',
+        gmailAlertsEnabled: true,
         newPassword: ''
       });
     } catch (err) {
-      showToast(`⚠️ Faculty save failed: ${err?.message || 'Database error'}`);
+      setModalError(err?.message || 'Faculty save failed.');
     }
   };
 
   const handleEditSubjectClick = (sub) => {
+    setModalError('');
     setEditingSubject(sub);
     const matchedTeacher = teachers.find(t => t.name === sub.faculty || t.email === sub.facultyEmail);
     setSubjectForm({
       code: sub.code || '',
+      classCode: sub.classCode || '',
       name: sub.name || '',
       credits: sub.credits || 4,
       department: sub.department || 'ISE',
@@ -322,8 +415,10 @@ export const AdminView = () => {
   // Handle Subject Submit (Create or Update)
   const handleSubjectSubmit = async (e) => {
     e.preventDefault();
+    setModalError('');
     const payload = {
       code: subjectForm.code.toUpperCase(),
+      ...(subjectForm.classCode?.trim() ? { classCode: subjectForm.classCode.trim().toUpperCase() } : {}),
       name: subjectForm.name,
       credits: Number(subjectForm.credits),
       department: subjectForm.department,
@@ -343,6 +438,7 @@ export const AdminView = () => {
       setEditingSubject(null);
       setSubjectForm({
         code: '',
+        classCode: '',
         name: '',
         credits: 4,
         department: 'ISE',
@@ -351,8 +447,139 @@ export const AdminView = () => {
         teacherId: ''
       });
     } catch (err) {
-      showToast(`⚠️ Course save failed: ${err?.message || 'Database error'}`);
+      setModalError(err?.message || 'Course save failed.');
     }
+  };
+
+  // All Users (Admin / Teacher / Student) handlers
+  const handleOpenAddUser = () => {
+    setModalError('');
+    setEditingUser(null);
+    setUserForm({
+      identifier: '',
+      name: '',
+      email: '',
+      role: 'STUDENT',
+      phone: '',
+      department: 'ISE',
+      semester: 5,
+      section: 'A',
+      skills: '',
+      achievements: '',
+      gmailAlertsEnabled: true,
+      newPassword: ''
+    });
+    setIsUserModalOpen(true);
+  };
+
+  const handleOpenEditUser = (u) => {
+    setModalError('');
+    setEditingUser(u);
+    setUserForm({
+      identifier: u.identifier || '',
+      name: u.name || '',
+      email: u.email || '',
+      role: (u.role || 'student').toUpperCase(),
+      phone: u.phone || '',
+      department: u.department || 'ISE',
+      semester: u.semester || 5,
+      section: u.section || 'A',
+      skills: u.skills || '',
+      achievements: u.achievements || '',
+      gmailAlertsEnabled: u.gmailAlertsEnabled !== false,
+      newPassword: ''
+    });
+    setIsUserModalOpen(true);
+  };
+
+  const handleUserSubmit = async (e) => {
+    e.preventDefault();
+    setModalError('');
+    try {
+      if (editingUser) {
+        await api.updateUserByAdmin(editingUser.id, {
+          ...userForm,
+          semester: Number(userForm.semester) || 5
+        });
+        showToast(`✓ Updated account ${userForm.name} (${userForm.identifier}).`);
+      } else {
+        await api.createUserByAdmin({
+          ...userForm,
+          semester: Number(userForm.semester) || 5
+        });
+        showToast(`✓ Created ${userForm.role} account ${userForm.name} (${userForm.identifier}).`);
+      }
+      setIsUserModalOpen(false);
+      await Promise.all([syncAllFromDatabase(), loadAllUsers()]);
+    } catch (err) {
+      setModalError(err?.message || 'Could not save user account.');
+    }
+  };
+
+  const handleDeleteAnyUser = async (u) => {
+    if (!window.confirm(`Permanently delete ${u.role.toUpperCase()} account ${u.name} (${u.identifier})?`)) return;
+    try {
+      await api.deleteUserByAdmin(u.id);
+      showToast(`✓ Deleted user ${u.name} (${u.identifier}).`);
+      await Promise.all([syncAllFromDatabase(), loadAllUsers()]);
+    } catch (err) {
+      showToast(`⚠️ Delete failed: ${err?.message || 'Error'}`);
+    }
+  };
+
+  // Quick Attendance Add Modal Submit
+  const handleAddAttendanceSubmit = async (e) => {
+    e.preventDefault();
+    setModalError('');
+    if (!attModalStudent) return;
+    try {
+      await createAttendanceRecord({
+        usn: attModalStudent.usn,
+        subjectCode: attModalForm.subjectCode,
+        date: attModalForm.date,
+        session: attModalForm.session,
+        status: attModalForm.status
+      });
+      showToast(`✓ Added ${attModalForm.status} attendance for ${attModalStudent.usn} in ${attModalForm.subjectCode}.`);
+      setAttModalStudent(null);
+    } catch (err) {
+      setModalError(err?.message || 'Failed to add attendance record.');
+    }
+  };
+
+  // Quick Marks Modal Open / Submit
+  const openQuickMarksModal = (st, subCode = null) => {
+    setModalError('');
+    const code = subCode || subjects[0]?.code || 'BCS501';
+    const subMeta = subjects.find(s => s.code === code);
+    const m = st.marks?.[code] || {};
+    setMarksModalStudent(st);
+    setMarksModalForm({
+      subjectCode: code,
+      assignTest1: m.assignTest1 ?? m.unitTest1 ?? 0,
+      ia1: m.ia1 ?? 0,
+      assignTest2: m.assignTest2 ?? m.unitTest2 ?? 0,
+      ia2: m.ia2 ?? 0,
+      labMarks: m.labMarks ?? 0,
+      see: m.see ?? 0,
+      hasLab: Boolean(m.hasLab ?? subMeta?.hasLab)
+    });
+  };
+
+  const handleQuickMarksSubmit = (e) => {
+    e.preventDefault();
+    if (!marksModalStudent) return;
+    updateStudentMarks(marksModalStudent.usn, marksModalForm.subjectCode, {
+      assignTest1: Number(marksModalForm.assignTest1) || 0,
+      ia1: Number(marksModalForm.ia1) || 0,
+      assignTest2: Number(marksModalForm.assignTest2) || 0,
+      ia2: Number(marksModalForm.ia2) || 0,
+      labMarks: Number(marksModalForm.labMarks) || 0,
+      see: Number(marksModalForm.see) || 0,
+      hasLab: Boolean(marksModalForm.hasLab)
+    });
+    showToast(`✓ Updated ${marksModalForm.subjectCode} marks for ${marksModalStudent.name}.`);
+    setMarksModalStudent(null);
   };
 
   // Chart Data: Live Per-Subject Cohort Attendance Comparison
@@ -750,17 +977,42 @@ export const AdminView = () => {
               <BookOpen className="w-4 h-4" />
               <span>Courses ({subjects.length})</span>
             </button>
+
+            <button
+              onClick={() => {
+                setActiveTab('users');
+                loadAllUsers();
+              }}
+              className={`px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-2 ${
+                activeTab === 'users'
+                  ? 'bg-[#FFB800] text-[#050814] shadow-[0_0_15px_rgba(255,184,0,0.4)]'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <ShieldCheck className="w-4 h-4" />
+              <span>All Accounts ({allUsers.length || students.length + teachers.length + 1})</span>
+            </button>
           </div>
 
           {/* Search, Filter & Add Button */}
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             {activeTab === 'students' && (
               <>
+                <select
+                  value={selectedDept}
+                  onChange={(e) => setSelectedDept(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-xl bg-[#111836] border border-[#1A234A] text-xs text-white focus:outline-none focus:border-[#00F0FF]"
+                >
+                  <option value="ALL">All Depts</option>
+                  {Array.from(new Set(students.map(s => s.department).filter(Boolean))).map(d => (
+                    <option key={d} value={d}>{d}</option>
+                  ))}
+                </select>
                 <div className="relative">
                   <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
                   <input
                     type="text"
-                    placeholder="Search USN, Name..."
+                    placeholder="Search USN, Name, Email..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     className="pl-9 pr-3 py-1.5 rounded-xl bg-[#111836] border border-[#1A234A] text-xs text-white placeholder-slate-500 focus:outline-none focus:border-[#00F0FF]"
@@ -769,17 +1021,21 @@ export const AdminView = () => {
 
                 <button
                   onClick={() => {
+                    setModalError('');
                     setEditingStudent(null);
                     setStudentForm({
                       usn: '',
                       name: '',
                       email: '',
                       phone: '',
+                      role: 'STUDENT',
                       department: 'ISE',
                       semester: 5,
                       section: 'A',
                       skills: '',
-                      achievements: ''
+                      achievements: '',
+                      gmailAlertsEnabled: true,
+                      newPassword: ''
                     });
                     setIsAddStudentOpen(true);
                   }}
@@ -794,14 +1050,18 @@ export const AdminView = () => {
             {activeTab === 'faculty' && (
               <button
                 onClick={() => {
+                  setModalError('');
                   setEditingFaculty(null);
                   setFacultyForm({
+                    identifier: '',
                     name: '',
                     email: '',
+                    role: 'TEACHER',
                     department: 'ISE',
                     designation: 'Assistant Professor',
                     phone: '',
                     subjects: '',
+                    gmailAlertsEnabled: true,
                     newPassword: ''
                   });
                   setIsAddFacultyOpen(true);
@@ -816,9 +1076,11 @@ export const AdminView = () => {
             {activeTab === 'subjects' && (
               <button
                 onClick={() => {
+                  setModalError('');
                   setEditingSubject(null);
                   setSubjectForm({
                     code: '',
+                    classCode: '',
                     name: '',
                     credits: 4,
                     department: 'ISE',
@@ -833,6 +1095,28 @@ export const AdminView = () => {
                 <Plus className="w-4 h-4" />
                 <span>Add Course</span>
               </button>
+            )}
+
+            {activeTab === 'users' && (
+              <>
+                <div className="relative">
+                  <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
+                  <input
+                    type="text"
+                    placeholder="Search ID, Name, Email, Role..."
+                    value={userSearch}
+                    onChange={(e) => setUserSearch(e.target.value)}
+                    className="pl-9 pr-3 py-1.5 rounded-xl bg-[#111836] border border-[#1A234A] text-xs text-white placeholder-slate-500 focus:outline-none focus:border-[#FFB800]"
+                  />
+                </div>
+                <button
+                  onClick={handleOpenAddUser}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-[#FFB800] text-[#050814] hover:bg-[#ffc933] transition-all"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Add User Account</span>
+                </button>
+              </>
             )}
           </div>
 
@@ -898,28 +1182,51 @@ export const AdminView = () => {
                       {Number(st.sgpa) > 0 ? st.sgpa : '—'}
                     </td>
                     <td className="py-3 px-4 text-center">
-                      <div className="flex items-center justify-center gap-2">
+                      <div className="flex items-center justify-center gap-1.5">
                         <button
                           onClick={() => {
                             setActiveStudentUSN(st.usn);
                             switchRole('student');
                           }}
                           className="p-1.5 rounded-lg bg-[#111836] text-slate-300 hover:text-[#00FF9D] hover:border-[#00FF9D]/40 border border-[#1A234A] transition-colors"
-                          title="Open & Modify in Student View"
+                          title="Inspect & Edit in Student View"
                         >
                           <Eye className="w-3.5 h-3.5" />
                         </button>
                         <button
                           onClick={() => handleEditClick(st)}
                           className="p-1.5 rounded-lg bg-[#111836] text-slate-300 hover:text-[#00F0FF] hover:border-[#00F0FF]/40 border border-[#1A234A] transition-colors"
-                          title="Edit Student Profile"
+                          title="Edit USN, Email, Profile, Password"
                         >
                           <Edit2 className="w-3.5 h-3.5" />
                         </button>
                         <button
                           onClick={() => {
+                            setModalError('');
+                            setAttModalForm({
+                              subjectCode: subjects[0]?.code || 'BCS501',
+                              date: new Date().toISOString().split('T')[0],
+                              session: 'Morning',
+                              status: 'PRESENT'
+                            });
+                            setAttModalStudent(st);
+                          }}
+                          className="p-1.5 rounded-lg bg-[#111836] text-slate-300 hover:text-[#B026FF] hover:border-[#B026FF]/40 border border-[#1A234A] transition-colors"
+                          title="Add Attendance Record"
+                        >
+                          <CalendarCheck2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => openQuickMarksModal(st)}
+                          className="p-1.5 rounded-lg bg-[#111836] text-slate-300 hover:text-[#FFB800] hover:border-[#FFB800]/40 border border-[#1A234A] transition-colors"
+                          title="Edit Subject Marks"
+                        >
+                          <Table2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => {
                             if (window.confirm(`Permanently delete student ${st.name} (${st.usn})?`)) {
-                              deleteStudent(st.usn);
+                              deleteStudent(st.usn).then(() => loadAllUsers()).catch(err => showToast(`⚠️ ${err.message}`));
                             }
                           }}
                           className="p-1.5 rounded-lg bg-[#111836] text-slate-300 hover:text-[#FF0055] hover:border-[#FF0055]/40 border border-[#1A234A] transition-colors"
@@ -1074,30 +1381,121 @@ export const AdminView = () => {
           </div>
         )}
 
+        {/* Tab 4: All Accounts (Admin, Teacher, Student) */}
+        {activeTab === 'users' && (
+          <div className="overflow-x-auto rounded-xl border border-[#1A234A]">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="bg-[#111836] border-b border-[#1A234A] text-slate-300 font-semibold">
+                  <th className="py-3 px-4">ID / USN</th>
+                  <th className="py-3 px-4">Name &amp; Email</th>
+                  <th className="py-3 px-4">Role</th>
+                  <th className="py-3 px-4">Dept / Sem</th>
+                  <th className="py-3 px-4">Phone</th>
+                  <th className="py-3 px-4 text-center">Alerts</th>
+                  <th className="py-3 px-4 text-center">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#1A234A]">
+                {allUsers
+                  .filter(u => {
+                    const q = userSearch.trim().toLowerCase();
+                    return !q ||
+                      (u.identifier || '').toLowerCase().includes(q) ||
+                      (u.name || '').toLowerCase().includes(q) ||
+                      (u.email || '').toLowerCase().includes(q) ||
+                      (u.role || '').toLowerCase().includes(q);
+                  })
+                  .map(u => (
+                    <tr key={u.id} className="hover:bg-[#111836]/40 transition-colors">
+                      <td className="py-3 px-4 font-mono font-bold text-[#00F0FF]">{u.identifier}</td>
+                      <td className="py-3 px-4">
+                        <div className="font-bold text-white">{u.name}</div>
+                        <div className="text-[10px] text-slate-400 font-mono">{u.email}</div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          u.role === 'admin'
+                            ? 'bg-[#00FF9D]/15 text-[#00FF9D] border border-[#00FF9D]/30'
+                            : u.role === 'teacher'
+                              ? 'bg-[#B026FF]/15 text-[#d99bff] border border-[#B026FF]/30'
+                              : 'bg-[#00F0FF]/15 text-[#00F0FF] border border-[#00F0FF]/30'
+                        }`}>
+                          {u.role}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-slate-300">
+                        {u.department} {u.role === 'student' ? `• Sem ${u.semester} (${u.section})` : ''}
+                      </td>
+                      <td className="py-3 px-4 text-slate-400 font-mono">{u.phone || '—'}</td>
+                      <td className="py-3 px-4 text-center">
+                        <span className={`text-[10px] font-bold ${u.gmailAlertsEnabled ? 'text-[#00FF9D]' : 'text-slate-500'}`}>
+                          {u.gmailAlertsEnabled ? 'ON' : 'OFF'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-center">
+                        <div className="flex items-center justify-center gap-2">
+                          <button
+                            onClick={() => handleOpenEditUser(u)}
+                            className="p-1.5 rounded-lg bg-[#111836] text-slate-300 hover:text-[#FFB800] border border-[#1A234A] transition-colors"
+                            title="Edit ID/USN, Email, Role, Password, Everything"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => handleDeleteAnyUser(u)}
+                            className="p-1.5 rounded-lg bg-[#111836] text-slate-300 hover:text-[#FF0055] border border-[#1A234A] transition-colors"
+                            title="Delete Account"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
       </div>
+
+      <datalist id="dept-options-list">
+        <option value="ISE" />
+        <option value="CSE" />
+        <option value="ECE" />
+        <option value="AI&DS" />
+        <option value="ME" />
+        <option value="CE" />
+      </datalist>
 
       {/* Add / Edit Student Modal */}
       {isAddStudentOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-          <div className="relative w-full max-w-lg bg-[#0B1026] border border-[#00F0FF]/40 rounded-2xl shadow-2xl p-6 space-y-5">
+          <div className="relative w-full max-w-lg bg-[#0B1026] border border-[#00F0FF]/40 rounded-2xl shadow-2xl p-6 space-y-5 max-h-[90vh] overflow-y-auto">
             <h3 className="text-lg font-bold text-white">
               {editingStudent ? `Update Profile: ${editingStudent.usn}` : 'Enroll New Student'}
             </h3>
+            {modalError && (
+              <div className="p-3 rounded-xl bg-[#FF0055]/15 border border-[#FF0055]/40 text-[#FF8A9E] text-xs font-semibold">
+                {modalError}
+              </div>
+            )}
             <form onSubmit={handleStudentSubmit} className="space-y-4 text-xs">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-slate-400 block mb-1">Student USN</label>
+                  <label className="text-slate-400 block mb-1">Student USN *</label>
                   <input
                     type="text"
                     required
                     value={studentForm.usn}
                     onChange={(e) => setStudentForm({ ...studentForm, usn: e.target.value.toUpperCase() })}
                     placeholder="4SU24IS054"
-                    className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#00F0FF]"
+                    className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white font-mono focus:outline-none focus:border-[#00F0FF]"
                   />
                 </div>
                 <div>
-                  <label className="text-slate-400 block mb-1">Full Name</label>
+                  <label className="text-slate-400 block mb-1">Full Name *</label>
                   <input
                     type="text"
                     required
@@ -1111,21 +1509,20 @@ export const AdminView = () => {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-slate-400 block mb-1">Gmail Address (@sdmit.in)</label>
+                  <label className="text-slate-400 block mb-1">Email / Gmail *</label>
                   <input
                     type="email"
                     required
                     value={studentForm.email}
                     onChange={(e) => setStudentForm({ ...studentForm, email: e.target.value })}
-                    placeholder="24c54@sdmit.in"
+                    placeholder="student@gmail.com"
                     className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#00F0FF]"
                   />
                 </div>
                 <div>
-                  <label className="text-slate-400 block mb-1">Contact Phone</label>
+                  <label className="text-slate-400 block mb-1">Contact Phone (optional)</label>
                   <input
                     type="text"
-                    required
                     value={studentForm.phone}
                     onChange={(e) => setStudentForm({ ...studentForm, phone: e.target.value })}
                     placeholder="+91 98765 00000"
@@ -1137,15 +1534,13 @@ export const AdminView = () => {
               <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="text-slate-400 block mb-1">Department</label>
-                  <select
+                  <input
+                    list="dept-options-list"
+                    type="text"
                     value={studentForm.department}
                     onChange={(e) => setStudentForm({ ...studentForm, department: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#00F0FF]"
-                  >
-                    <option value="ISE">ISE</option>
-                    <option value="ECE">ECE</option>
-                    <option value="AI&DS">AI&DS</option>
-                  </select>
+                  />
                 </div>
                 <div>
                   <label className="text-slate-400 block mb-1">Semester</label>
@@ -1169,6 +1564,21 @@ export const AdminView = () => {
                 </div>
               </div>
 
+              {editingStudent && (
+                <div>
+                  <label className="text-slate-400 block mb-1">Account Role</label>
+                  <select
+                    value={studentForm.role}
+                    onChange={(e) => setStudentForm({ ...studentForm, role: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#00F0FF]"
+                  >
+                    <option value="STUDENT">STUDENT</option>
+                    <option value="TEACHER">TEACHER</option>
+                    <option value="ADMIN">ADMIN</option>
+                  </select>
+                </div>
+              )}
+
               <div>
                 <label className="text-slate-400 block mb-1">Technical Skills (comma-separated)</label>
                 <input
@@ -1181,7 +1591,7 @@ export const AdminView = () => {
               </div>
 
               <div>
-                <label className="text-slate-400 block mb-1">Achievements & Honors (comma-separated)</label>
+                <label className="text-slate-400 block mb-1">Achievements &amp; Honors (comma-separated)</label>
                 <input
                   type="text"
                   value={studentForm.achievements}
@@ -1191,31 +1601,29 @@ export const AdminView = () => {
                 />
               </div>
 
-              {editingStudent && (
-                <div className="grid grid-cols-2 gap-3 pt-1">
-                  <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A]">
-                    <input
-                      type="checkbox"
-                      id="adminStudentGmailAlerts"
-                      checked={Boolean(studentForm.gmailAlertsEnabled)}
-                      onChange={(e) => setStudentForm({ ...studentForm, gmailAlertsEnabled: e.target.checked })}
-                      className="w-4 h-4 accent-[#00FF9D]"
-                    />
-                    <label htmlFor="adminStudentGmailAlerts" className="text-slate-200 cursor-pointer">
-                      Gmail Alerts Enabled
-                    </label>
-                  </div>
-                  <div>
-                    <input
-                      type="text"
-                      value={studentForm.newPassword}
-                      onChange={(e) => setStudentForm({ ...studentForm, newPassword: e.target.value })}
-                      placeholder="Reset Password (optional)"
-                      className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#00F0FF]"
-                    />
-                  </div>
+              <div className="grid grid-cols-2 gap-3 pt-1">
+                <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A]">
+                  <input
+                    type="checkbox"
+                    id="adminStudentGmailAlerts"
+                    checked={Boolean(studentForm.gmailAlertsEnabled)}
+                    onChange={(e) => setStudentForm({ ...studentForm, gmailAlertsEnabled: e.target.checked })}
+                    className="w-4 h-4 accent-[#00FF9D]"
+                  />
+                  <label htmlFor="adminStudentGmailAlerts" className="text-slate-200 cursor-pointer">
+                    Gmail Alerts Enabled
+                  </label>
                 </div>
-              )}
+                <div>
+                  <input
+                    type="text"
+                    value={studentForm.newPassword}
+                    onChange={(e) => setStudentForm({ ...studentForm, newPassword: e.target.value })}
+                    placeholder={editingStudent ? 'Reset Password (optional)' : 'Password (default: sdmit.in)'}
+                    className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#00F0FF]"
+                  />
+                </div>
+              </div>
 
               <div className="flex justify-end gap-3 pt-3 border-t border-[#1A234A]">
                 <button
@@ -1240,25 +1648,42 @@ export const AdminView = () => {
       {/* Add / Edit Faculty Modal */}
       {isAddFacultyOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-          <div className="relative w-full max-w-md bg-[#0B1026] border border-[#B026FF]/40 rounded-2xl shadow-2xl p-6 space-y-4">
+          <div className="relative w-full max-w-md bg-[#0B1026] border border-[#B026FF]/40 rounded-2xl shadow-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <h3 className="text-lg font-bold text-white">
               {editingFaculty ? `Update Faculty: ${editingFaculty.id}` : 'Appoint New Faculty'}
             </h3>
+            {modalError && (
+              <div className="p-3 rounded-xl bg-[#FF0055]/15 border border-[#FF0055]/40 text-[#FF8A9E] text-xs font-semibold">
+                {modalError}
+              </div>
+            )}
             <form onSubmit={handleFacultySubmit} className="space-y-3 text-xs">
-              <div>
-                <label className="text-slate-400 block mb-1">Faculty Name</label>
-                <input
-                  type="text"
-                  required
-                  value={facultyForm.name}
-                  onChange={(e) => setFacultyForm({ ...facultyForm, name: e.target.value })}
-                  placeholder="Dr. Rajesh Kumar"
-                  className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#B026FF]"
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-slate-400 block mb-1">Faculty ID</label>
+                  <input
+                    type="text"
+                    value={facultyForm.identifier}
+                    onChange={(e) => setFacultyForm({ ...facultyForm, identifier: e.target.value.toUpperCase() })}
+                    placeholder="Auto: FAC-ISE-XXX"
+                    className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white font-mono focus:outline-none focus:border-[#B026FF]"
+                  />
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">Faculty Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={facultyForm.name}
+                    onChange={(e) => setFacultyForm({ ...facultyForm, name: e.target.value })}
+                    placeholder="Dr. Rajesh Kumar"
+                    className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#B026FF]"
+                  />
+                </div>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-slate-400 block mb-1">Official Email</label>
+                  <label className="text-slate-400 block mb-1">Official Email *</label>
                   <input
                     type="email"
                     required
@@ -1293,17 +1718,29 @@ export const AdminView = () => {
                 </div>
                 <div>
                   <label className="text-slate-400 block mb-1">Department</label>
-                  <select
+                  <input
+                    list="dept-options-list"
+                    type="text"
                     value={facultyForm.department}
                     onChange={(e) => setFacultyForm({ ...facultyForm, department: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#B026FF]"
-                  >
-                    <option value="ISE">ISE</option>
-                    <option value="ECE">ECE</option>
-                    <option value="AI&DS">AI&DS</option>
-                  </select>
+                  />
                 </div>
               </div>
+              {editingFaculty && (
+                <div>
+                  <label className="text-slate-400 block mb-1">Account Role</label>
+                  <select
+                    value={facultyForm.role}
+                    onChange={(e) => setFacultyForm({ ...facultyForm, role: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#B026FF]"
+                  >
+                    <option value="TEACHER">TEACHER</option>
+                    <option value="ADMIN">ADMIN</option>
+                    <option value="STUDENT">STUDENT</option>
+                  </select>
+                </div>
+              )}
               <div>
                 <label className="text-slate-400 block mb-1">Assigned Subjects (e.g. BCS501, BCS502)</label>
                 <input
@@ -1314,16 +1751,21 @@ export const AdminView = () => {
                   className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#B026FF]"
                 />
               </div>
-              <div>
-                <label className="text-slate-400 block mb-1 flex items-center gap-1">
-                  <KeyRound className="w-3 h-3 text-[#B026FF]" />
-                  {editingFaculty ? 'Reset Password (optional)' : 'Initial Password (default: faculty2026)'}
+              <div className="grid grid-cols-2 gap-3 pt-1">
+                <label className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(facultyForm.gmailAlertsEnabled)}
+                    onChange={(e) => setFacultyForm({ ...facultyForm, gmailAlertsEnabled: e.target.checked })}
+                    className="accent-[#B026FF]"
+                  />
+                  <span className="text-slate-200">Gmail Alerts</span>
                 </label>
                 <input
                   type="text"
                   value={facultyForm.newPassword}
                   onChange={(e) => setFacultyForm({ ...facultyForm, newPassword: e.target.value })}
-                  placeholder={editingFaculty ? 'Leave blank to keep current password' : 'faculty2026'}
+                  placeholder={editingFaculty ? 'Reset Password (opt.)' : 'Password (faculty2026)'}
                   className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#B026FF]"
                 />
               </div>
@@ -1358,17 +1800,32 @@ export const AdminView = () => {
             <h3 className="text-lg font-bold text-white">
               {editingSubject ? `Edit Course: ${editingSubject.code}` : 'Add Curriculum Course'}
             </h3>
+            {modalError && (
+              <div className="p-3 rounded-xl bg-[#FF0055]/15 border border-[#FF0055]/40 text-[#FF8A9E] text-xs font-semibold">
+                {modalError}
+              </div>
+            )}
             <form onSubmit={handleSubjectSubmit} className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="text-slate-400 block mb-1">Course Code</label>
+                  <label className="text-slate-400 block mb-1">Course Code *</label>
                   <input
                     type="text"
                     required
                     value={subjectForm.code}
                     onChange={(e) => setSubjectForm({ ...subjectForm, code: e.target.value.toUpperCase() })}
                     placeholder="BCS515C"
-                    className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#00FF9D]"
+                    className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white font-mono focus:outline-none focus:border-[#00FF9D]"
+                  />
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">Join Code</label>
+                  <input
+                    type="text"
+                    value={subjectForm.classCode}
+                    onChange={(e) => setSubjectForm({ ...subjectForm, classCode: e.target.value.toUpperCase() })}
+                    placeholder="Auto"
+                    className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white font-mono focus:outline-none focus:border-[#00FF9D]"
                   />
                 </div>
                 <div>
@@ -1384,7 +1841,7 @@ export const AdminView = () => {
                 </div>
               </div>
               <div>
-                <label className="text-slate-400 block mb-1">Course Title</label>
+                <label className="text-slate-400 block mb-1">Course Title *</label>
                 <input
                   type="text"
                   required
@@ -1397,15 +1854,13 @@ export const AdminView = () => {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-slate-400 block mb-1">Department</label>
-                  <select
+                  <input
+                    list="dept-options-list"
+                    type="text"
                     value={subjectForm.department}
                     onChange={(e) => setSubjectForm({ ...subjectForm, department: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#00FF9D]"
-                  >
-                    <option value="ISE">ISE</option>
-                    <option value="ECE">ECE</option>
-                    <option value="AI&DS">AI&DS</option>
-                  </select>
+                  />
                 </div>
                 <div>
                   <label className="text-slate-400 block mb-1">Semester</label>
@@ -1459,6 +1914,203 @@ export const AdminView = () => {
                 >
                   {editingSubject ? 'Save Updates' : 'Add Course'}
                 </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Add / Edit ANY User Account Modal (Admin / Teacher / Student) */}
+      {isUserModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+          <div className="relative w-full max-w-lg bg-[#0B1026] border border-[#FFB800]/50 rounded-2xl shadow-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <h3 className="text-lg font-bold text-white">
+              {editingUser ? `Edit Account: ${editingUser.identifier}` : 'Create New User Account'}
+            </h3>
+            {modalError && (
+              <div className="p-3 rounded-xl bg-[#FF0055]/15 border border-[#FF0055]/40 text-[#FF8A9E] text-xs font-semibold">
+                {modalError}
+              </div>
+            )}
+            <form onSubmit={handleUserSubmit} className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-slate-400 block mb-1">ID / USN / Faculty ID *</label>
+                  <input
+                    type="text"
+                    required
+                    value={userForm.identifier}
+                    onChange={(e) => setUserForm({ ...userForm, identifier: e.target.value })}
+                    placeholder="4SU24IS054 / FAC-ISE-201 / Admin2"
+                    className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white font-mono focus:outline-none focus:border-[#FFB800]"
+                  />
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">Role *</label>
+                  <select
+                    value={userForm.role}
+                    onChange={(e) => setUserForm({ ...userForm, role: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#FFB800]"
+                  >
+                    <option value="STUDENT">STUDENT</option>
+                    <option value="TEACHER">TEACHER</option>
+                    <option value="ADMIN">ADMIN</option>
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-slate-400 block mb-1">Full Name *</label>
+                  <input type="text" required value={userForm.name} onChange={(e) => setUserForm({ ...userForm, name: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">Email / Gmail *</label>
+                  <input type="email" required value={userForm.email} onChange={(e) => setUserForm({ ...userForm, email: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="text-slate-400 block mb-1">Department</label>
+                  <input list="dept-options-list" type="text" value={userForm.department} onChange={(e) => setUserForm({ ...userForm, department: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">Semester</label>
+                  <input type="number" min="1" max="8" value={userForm.semester} onChange={(e) => setUserForm({ ...userForm, semester: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">Section</label>
+                  <input type="text" value={userForm.section} onChange={(e) => setUserForm({ ...userForm, section: e.target.value.toUpperCase() })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-slate-400 block mb-1">Phone</label>
+                  <input type="text" value={userForm.phone} onChange={(e) => setUserForm({ ...userForm, phone: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">Skills / Designation</label>
+                  <input type="text" value={userForm.skills} onChange={(e) => setUserForm({ ...userForm, skills: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+                </div>
+              </div>
+              <div>
+                <label className="text-slate-400 block mb-1">Achievements</label>
+                <input type="text" value={userForm.achievements} onChange={(e) => setUserForm({ ...userForm, achievements: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+              </div>
+              <div className="grid grid-cols-2 gap-3 pt-1">
+                <label className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] cursor-pointer">
+                  <input type="checkbox" checked={Boolean(userForm.gmailAlertsEnabled)} onChange={(e) => setUserForm({ ...userForm, gmailAlertsEnabled: e.target.checked })} className="accent-[#FFB800]" />
+                  <span className="text-slate-200">Gmail Alerts Enabled</span>
+                </label>
+                <input type="text" value={userForm.newPassword} onChange={(e) => setUserForm({ ...userForm, newPassword: e.target.value })} placeholder={editingUser ? 'Reset Password (optional)' : 'Initial Password'} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+              </div>
+              <div className="flex justify-end gap-3 pt-3 border-t border-[#1A234A]">
+                <button type="button" onClick={() => setIsUserModalOpen(false)} className="px-4 py-2 rounded-xl bg-[#111836] text-slate-300">Cancel</button>
+                <button type="submit" className="px-5 py-2 rounded-xl font-bold bg-[#FFB800] text-[#050814]">
+                  {editingUser ? 'Save Account' : 'Create Account'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Quick Add Attendance Record Modal */}
+      {attModalStudent && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+          <div className="relative w-full max-w-md bg-[#0B1026] border border-[#B026FF]/40 rounded-2xl shadow-2xl p-6 space-y-4">
+            <h3 className="text-base font-bold text-white">Add Attendance: {attModalStudent.name} ({attModalStudent.usn})</h3>
+            {modalError && (
+              <div className="p-3 rounded-xl bg-[#FF0055]/15 border border-[#FF0055]/40 text-[#FF8A9E] text-xs font-semibold">
+                {modalError}
+              </div>
+            )}
+            <form onSubmit={handleAddAttendanceSubmit} className="space-y-3 text-xs">
+              <div>
+                <label className="text-slate-400 block mb-1">Subject</label>
+                <select value={attModalForm.subjectCode} onChange={(e) => setAttModalForm({ ...attModalForm, subjectCode: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white">
+                  {subjects.map(s => (
+                    <option key={s.code} value={s.code}>{s.code} — {s.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-slate-400 block mb-1">Date</label>
+                  <input type="date" required value={attModalForm.date} onChange={(e) => setAttModalForm({ ...attModalForm, date: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white font-mono" />
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">Session</label>
+                  <input type="text" value={attModalForm.session} onChange={(e) => setAttModalForm({ ...attModalForm, session: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+                </div>
+              </div>
+              <div>
+                <label className="text-slate-400 block mb-1">Status</label>
+                <select value={attModalForm.status} onChange={(e) => setAttModalForm({ ...attModalForm, status: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white">
+                  <option value="PRESENT">PRESENT</option>
+                  <option value="ABSENT">ABSENT</option>
+                  <option value="LATE">LATE</option>
+                </select>
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#1A234A]">
+                <button type="button" onClick={() => setAttModalStudent(null)} className="px-4 py-2 rounded-xl bg-[#111836] text-slate-300">Cancel</button>
+                <button type="submit" className="px-5 py-2 rounded-xl font-bold bg-[#B026FF] text-white">Add Record</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Quick Edit Marks Modal */}
+      {marksModalStudent && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+          <div className="relative w-full max-w-md bg-[#0B1026] border border-[#FFB800]/40 rounded-2xl shadow-2xl p-6 space-y-4">
+            <h3 className="text-base font-bold text-white">Edit Marks: {marksModalStudent.name} ({marksModalStudent.usn})</h3>
+            <form onSubmit={handleQuickMarksSubmit} className="space-y-3 text-xs">
+              <div>
+                <label className="text-slate-400 block mb-1">Subject</label>
+                <select
+                  value={marksModalForm.subjectCode}
+                  onChange={(e) => openQuickMarksModal(marksModalStudent, e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white"
+                >
+                  {subjects.map(s => (
+                    <option key={s.code} value={s.code}>{s.code} — {s.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-slate-400 block mb-1">1st Assign (0-25)</label>
+                  <input type="number" min="0" max="25" step="0.5" value={marksModalForm.assignTest1} onChange={(e) => setMarksModalForm({ ...marksModalForm, assignTest1: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white font-mono" />
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">1st IA (0-25)</label>
+                  <input type="number" min="0" max="25" step="0.5" value={marksModalForm.ia1} onChange={(e) => setMarksModalForm({ ...marksModalForm, ia1: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white font-mono" />
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">2nd Assign (0-25)</label>
+                  <input type="number" min="0" max="25" step="0.5" value={marksModalForm.assignTest2} onChange={(e) => setMarksModalForm({ ...marksModalForm, assignTest2: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white font-mono" />
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">2nd IA (0-25)</label>
+                  <input type="number" min="0" max="25" step="0.5" value={marksModalForm.ia2} onChange={(e) => setMarksModalForm({ ...marksModalForm, ia2: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white font-mono" />
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">Lab (0-50)</label>
+                  <input type="number" min="0" max="50" step="0.5" value={marksModalForm.labMarks} onChange={(e) => setMarksModalForm({ ...marksModalForm, labMarks: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white font-mono" />
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">SEE (0-100)</label>
+                  <input type="number" min="0" max="100" step="1" value={marksModalForm.see} onChange={(e) => setMarksModalForm({ ...marksModalForm, see: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white font-mono" />
+                </div>
+              </div>
+              <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
+                <input type="checkbox" checked={marksModalForm.hasLab} onChange={(e) => setMarksModalForm({ ...marksModalForm, hasLab: e.target.checked })} className="accent-[#FFB800]" />
+                <span>Include Lab Marks (50)</span>
+              </label>
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#1A234A]">
+                <button type="button" onClick={() => setMarksModalStudent(null)} className="px-4 py-2 rounded-xl bg-[#111836] text-slate-300">Cancel</button>
+                <button type="submit" className="px-5 py-2 rounded-xl font-bold bg-[#FFB800] text-[#050814]">Save Marks</button>
               </div>
             </form>
           </div>

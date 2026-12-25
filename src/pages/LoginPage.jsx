@@ -11,7 +11,9 @@ import {
   Sparkles,
   CheckCircle,
   AlertCircle,
-  Home
+  Home,
+  Mail,
+  UserPlus
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { NeonGridBackground } from '../components/common/NeonGridBackground';
@@ -20,7 +22,10 @@ import { ThemeToggle } from '../components/common/ThemeToggle';
 export const LoginPage = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { login, isAuthenticated, authRole } = useApp();
+  const { login, signup, isAuthenticated, authRole } = useApp();
+
+  const initialMode = searchParams.get('mode') === 'signup' ? 'signup' : 'login';
+  const [authMode, setAuthMode] = useState(initialMode); // 'login' | 'signup'
 
   const initialRole = searchParams.get('role');
   const [selectedRole, setSelectedRole] = useState(
@@ -34,7 +39,22 @@ export const LoginPage = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [isShaking, setIsShaking] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [successMessage, setSuccessMessage] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+
+  // Sign-Up with Gmail state
+  const [signupForm, setSignupForm] = useState({
+    name: '',
+    email: '',
+    identifier: '',
+    department: 'ISE',
+    semester: 5,
+    section: 'A',
+    phone: '',
+    password: '',
+    confirmPassword: ''
+  });
+  const [showSignupPassword, setShowSignupPassword] = useState(false);
 
   // If a student is already signed in, remove login portal options & redirect directly to their dashboard
   useEffect(() => {
@@ -43,11 +63,16 @@ export const LoginPage = () => {
     }
   }, [isAuthenticated, authRole, navigate]);
 
-  // Update selected role if URL search parameter changes
+  // Update selected role / mode if URL search parameter changes
   useEffect(() => {
     const r = searchParams.get('role');
     if (r === 'admin' || r === 'teacher' || r === 'student') {
       setSelectedRole(r);
+    }
+    if (searchParams.get('mode') === 'signup') {
+      setAuthMode('signup');
+    } else if (searchParams.get('mode') === 'login') {
+      setAuthMode('login');
     }
   }, [searchParams]);
 
@@ -117,6 +142,7 @@ export const LoginPage = () => {
 
     setIsLoading(true);
     setErrorMessage('');
+    setSuccessMessage('');
 
     try {
       await login(selectedRole, identifier.trim(), password);
@@ -126,6 +152,66 @@ export const LoginPage = () => {
       setIsLoading(false);
       setIsShaking(true);
       setErrorMessage(err.message || 'Authentication failed. Please check your credentials.');
+      setTimeout(() => setIsShaking(false), 600);
+    }
+  };
+
+  const handleSignupSubmit = async (e) => {
+    e.preventDefault();
+    const cleanEmail = signupForm.email.trim().toLowerCase();
+    const signupRole = selectedRole === 'teacher' ? 'TEACHER' : 'STUDENT';
+
+    if (!signupForm.name.trim() || signupForm.name.trim().length < 2) {
+      setIsShaking(true);
+      setErrorMessage('Please enter your full name.');
+      setTimeout(() => setIsShaking(false), 600);
+      return;
+    }
+
+    if (!/^[^\s@]+@(gmail\.com|sdmit\.in)$/i.test(cleanEmail)) {
+      setIsShaking(true);
+      setErrorMessage('Please enter a valid Gmail address (@gmail.com or @sdmit.in).');
+      setTimeout(() => setIsShaking(false), 600);
+      return;
+    }
+
+    if (!signupForm.password || signupForm.password.length < 6) {
+      setIsShaking(true);
+      setErrorMessage('Password must be at least 6 characters long.');
+      setTimeout(() => setIsShaking(false), 600);
+      return;
+    }
+
+    if (signupForm.password !== signupForm.confirmPassword) {
+      setIsShaking(true);
+      setErrorMessage('Passwords do not match.');
+      setTimeout(() => setIsShaking(false), 600);
+      return;
+    }
+
+    setIsLoading(true);
+    setErrorMessage('');
+    setSuccessMessage('');
+
+    try {
+      const created = await signup({
+        name: signupForm.name.trim(),
+        email: cleanEmail,
+        identifier: signupForm.identifier.trim().toUpperCase(),
+        role: signupRole,
+        department: signupForm.department,
+        semester: Number(signupForm.semester) || 5,
+        section: signupForm.section.trim().toUpperCase() || 'A',
+        phone: signupForm.phone.trim(),
+        password: signupForm.password
+      });
+      setIsLoading(false);
+      setSuccessMessage(`Account created for ${created.email}! Redirecting...`);
+      setTimeout(() => navigate('/dashboard'), 400);
+    } catch (err) {
+      setIsLoading(false);
+      setIsShaking(true);
+      setErrorMessage(err.message || 'Sign-up failed. Please check your details.');
       setTimeout(() => setIsShaking(false), 600);
     }
   };
@@ -233,13 +319,15 @@ export const LoginPage = () => {
             </div>
 
             {/* Desktop Top Row with Theme Toggle & Header Titles */}
-            <div className="flex items-start justify-between mb-6">
+            <div className="flex items-start justify-between mb-4">
               <div className="space-y-1">
                 <h2 className="text-2xl font-black text-white tracking-tight">
-                  Authentication Portal
+                  {authMode === 'signup' ? 'Create Account with Gmail' : 'Authentication Portal'}
                 </h2>
                 <p className="text-xs text-slate-400">
-                  Select your institutional role to sign in and access your portal.
+                  {authMode === 'signup'
+                    ? 'Register your Student or Teacher account using your Gmail (@gmail.com or @sdmit.in).'
+                    : 'Select your institutional role to sign in and access your portal.'}
                 </p>
               </div>
               <div className="hidden lg:flex items-center gap-2">
@@ -247,22 +335,77 @@ export const LoginPage = () => {
               </div>
             </div>
 
-            {/* 3-Role Interactive Switcher */}
-            <div className="p-1 rounded-2xl bg-[#050814] border border-[#1A234A] grid grid-cols-3 gap-1 mb-6">
+            {/* Sign In / Sign Up Mode Switcher */}
+            <div className="p-1 rounded-2xl bg-[#050814] border border-[#1A234A] grid grid-cols-2 gap-1 mb-4">
               <button
                 type="button"
                 onClick={() => {
-                  setSelectedRole('admin');
+                  setAuthMode('login');
                   setErrorMessage('');
+                  setSuccessMessage('');
                 }}
-                className={`py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
-                  selectedRole === 'admin'
-                    ? roleConfigs.admin.activeTabClass
+                className={`py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+                  authMode === 'login'
+                    ? 'bg-[#111836] text-white border border-[#00F0FF]/40 shadow-[0_0_12px_rgba(0,240,255,0.2)]'
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
-                <Shield className="w-3.5 h-3.5" />
-                <span>Admin</span>
+                <ArrowRight className="w-3.5 h-3.5 text-[#00F0FF]" />
+                <span>Sign In</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('signup');
+                  if (selectedRole === 'admin') setSelectedRole('student');
+                  setErrorMessage('');
+                  setSuccessMessage('');
+                }}
+                className={`py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+                  authMode === 'signup'
+                    ? 'bg-[#00F0FF] text-[#050814] shadow-neon-cyan'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Mail className="w-3.5 h-3.5" />
+                <span>Sign Up with Gmail</span>
+              </button>
+            </div>
+
+            {/* 3-Role Switcher (Login) or 2-Role Switcher (Sign Up) */}
+            <div className={`p-1 rounded-2xl bg-[#050814] border border-[#1A234A] grid ${authMode === 'signup' ? 'grid-cols-2' : 'grid-cols-3'} gap-1 mb-5`}>
+              {authMode === 'login' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedRole('admin');
+                    setErrorMessage('');
+                  }}
+                  className={`py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+                    selectedRole === 'admin'
+                      ? roleConfigs.admin.activeTabClass
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Shield className="w-3.5 h-3.5" />
+                  <span>Admin</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedRole('student');
+                  setErrorMessage('');
+                }}
+                className={`py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+                  selectedRole === 'student'
+                    ? roleConfigs.student.activeTabClass
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <UserCheck className="w-3.5 h-3.5" />
+                <span>Student</span>
               </button>
 
               <button
@@ -280,23 +423,199 @@ export const LoginPage = () => {
                 <GraduationCap className="w-3.5 h-3.5" />
                 <span>Teacher</span>
               </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedRole('student');
-                  setErrorMessage('');
-                }}
-                className={`py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
-                  selectedRole === 'student'
-                    ? roleConfigs.student.activeTabClass
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <UserCheck className="w-3.5 h-3.5" />
-                <span>Student</span>
-              </button>
             </div>
+
+            {successMessage && (
+              <div className="mb-4 p-3 rounded-xl bg-[#00FF9D]/15 border border-[#00FF9D]/40 text-[#00FF9D] text-xs font-semibold flex items-center gap-2">
+                <CheckCircle className="w-4 h-4 flex-shrink-0" />
+                <span>{successMessage}</span>
+              </div>
+            )}
+
+            {/* SIGN UP WITH GMAIL FORM */}
+            {authMode === 'signup' ? (
+              <form
+                onSubmit={handleSignupSubmit}
+                className={`space-y-3.5 ${isShaking ? 'animate-shake' : ''}`}
+              >
+                <div className="px-3 py-2 rounded-xl bg-[#00F0FF]/10 border border-[#00F0FF]/30 text-[11px] text-[#00F0FF] flex items-center gap-2">
+                  <Mail className="w-4 h-4 shrink-0" />
+                  <span>Use your personal <strong>@gmail.com</strong> or institutional <strong>@sdmit.in</strong> Gmail address to register &amp; enable instant alerts.</span>
+                </div>
+
+                {errorMessage && (
+                  <div className="p-3 rounded-xl bg-[#FF0055]/15 border border-[#FF0055]/40 text-[#FF0055] text-xs font-semibold flex items-center gap-2 animate-shake">
+                    <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                    <span>{errorMessage}</span>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <label className="text-slate-300 font-semibold block mb-1">Full Name *</label>
+                    <input
+                      type="text"
+                      required
+                      value={signupForm.name}
+                      onChange={(e) => setSignupForm({ ...signupForm, name: e.target.value })}
+                      placeholder="Your Full Name"
+                      className={`w-full px-3.5 py-2.5 rounded-xl bg-[#111836] border text-white placeholder-slate-500 focus:outline-none ${currentConfig.borderColor}`}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-slate-300 font-semibold block mb-1">Gmail Address *</label>
+                    <input
+                      type="email"
+                      required
+                      value={signupForm.email}
+                      onChange={(e) => setSignupForm({ ...signupForm, email: e.target.value })}
+                      placeholder="yourname@gmail.com"
+                      className={`w-full px-3.5 py-2.5 rounded-xl bg-[#111836] border text-white placeholder-slate-500 focus:outline-none ${currentConfig.borderColor}`}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <label className="text-slate-300 font-semibold block mb-1">
+                      {selectedRole === 'teacher' ? 'Faculty ID (optional)' : 'USN (optional)'}
+                    </label>
+                    <input
+                      type="text"
+                      value={signupForm.identifier}
+                      onChange={(e) => setSignupForm({ ...signupForm, identifier: e.target.value.toUpperCase() })}
+                      placeholder={selectedRole === 'teacher' ? 'Auto: FAC-ISE-XXX' : 'Auto: 4SU24IS0XX'}
+                      className={`w-full px-3.5 py-2.5 rounded-xl bg-[#111836] border text-white font-mono placeholder-slate-500 focus:outline-none ${currentConfig.borderColor}`}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-slate-300 font-semibold block mb-1">Phone Number (optional)</label>
+                    <input
+                      type="tel"
+                      value={signupForm.phone}
+                      onChange={(e) => setSignupForm({ ...signupForm, phone: e.target.value })}
+                      placeholder="+91 98765 00000"
+                      className={`w-full px-3.5 py-2.5 rounded-xl bg-[#111836] border text-white placeholder-slate-500 focus:outline-none ${currentConfig.borderColor}`}
+                    />
+                  </div>
+                </div>
+
+                <div className={`grid ${selectedRole === 'student' ? 'grid-cols-3' : 'grid-cols-1'} gap-3 text-xs`}>
+                  <div>
+                    <label className="text-slate-300 font-semibold block mb-1">Department</label>
+                    <select
+                      value={signupForm.department}
+                      onChange={(e) => setSignupForm({ ...signupForm, department: e.target.value })}
+                      className={`w-full px-3 py-2.5 rounded-xl bg-[#111836] border text-white focus:outline-none ${currentConfig.borderColor}`}
+                    >
+                      <option value="ISE">ISE</option>
+                      <option value="CSE">CSE</option>
+                      <option value="ECE">ECE</option>
+                      <option value="AI&DS">AI&amp;DS</option>
+                    </select>
+                  </div>
+                  {selectedRole === 'student' && (
+                    <>
+                      <div>
+                        <label className="text-slate-300 font-semibold block mb-1">Semester</label>
+                        <input
+                          type="number"
+                          min="1"
+                          max="8"
+                          value={signupForm.semester}
+                          onChange={(e) => setSignupForm({ ...signupForm, semester: e.target.value })}
+                          className={`w-full px-3 py-2.5 rounded-xl bg-[#111836] border text-white focus:outline-none ${currentConfig.borderColor}`}
+                        />
+                      </div>
+                      <div>
+                        <label className="text-slate-300 font-semibold block mb-1">Section</label>
+                        <input
+                          type="text"
+                          maxLength={2}
+                          value={signupForm.section}
+                          onChange={(e) => setSignupForm({ ...signupForm, section: e.target.value.toUpperCase() })}
+                          className={`w-full px-3 py-2.5 rounded-xl bg-[#111836] border text-white focus:outline-none ${currentConfig.borderColor}`}
+                        />
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <label className="text-slate-300 font-semibold block mb-1">Password * (min 6 chars)</label>
+                    <div className="relative">
+                      <input
+                        type={showSignupPassword ? 'text' : 'password'}
+                        required
+                        minLength={6}
+                        value={signupForm.password}
+                        onChange={(e) => setSignupForm({ ...signupForm, password: e.target.value })}
+                        placeholder="Create password"
+                        className={`w-full pl-3.5 pr-9 py-2.5 rounded-xl bg-[#111836] border text-white placeholder-slate-500 focus:outline-none ${currentConfig.borderColor}`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowSignupPassword(!showSignupPassword)}
+                        className="absolute right-2.5 top-2.5 text-slate-400 hover:text-white"
+                      >
+                        {showSignupPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-slate-300 font-semibold block mb-1">Confirm Password *</label>
+                    <input
+                      type={showSignupPassword ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      value={signupForm.confirmPassword}
+                      onChange={(e) => setSignupForm({ ...signupForm, confirmPassword: e.target.value })}
+                      placeholder="Re-enter password"
+                      className={`w-full px-3.5 py-2.5 rounded-xl bg-[#111836] border text-white placeholder-slate-500 focus:outline-none ${currentConfig.borderColor}`}
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isLoading}
+                  className="w-full mt-2 py-3 px-6 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all duration-300 transform hover:-translate-y-0.5 disabled:opacity-50"
+                  style={{
+                    backgroundColor: currentConfig.accentColor,
+                    color: selectedRole === 'teacher' ? '#ffffff' : '#050814',
+                    boxShadow: `0 0 20px ${currentConfig.accentColor}60`
+                  }}
+                >
+                  {isLoading ? (
+                    <span className="flex items-center gap-2">
+                      <span className="w-4 h-4 rounded-full border-2 border-current border-t-transparent animate-spin" />
+                      Creating Account...
+                    </span>
+                  ) : (
+                    <>
+                      <UserPlus className="w-4 h-4" />
+                      <span>Sign Up as {selectedRole === 'teacher' ? 'Teacher' : 'Student'} with Gmail</span>
+                    </>
+                  )}
+                </button>
+
+                <div className="text-center text-xs text-slate-400 pt-1">
+                  Already have an account?{' '}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode('login');
+                      setErrorMessage('');
+                    }}
+                    className="text-[#00F0FF] font-bold hover:underline"
+                  >
+                    Sign In
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <>
 
             {/* 1-Click Demo Auto-Fill Quick Pills */}
             <div className="mb-4 p-3 rounded-xl bg-[#111836]/60 border border-[#1A234A] flex flex-wrap items-center justify-between gap-2">
@@ -327,12 +646,6 @@ export const LoginPage = () => {
                 </button>
               </div>
             </div>
-
-            {selectedRole === 'student' && (
-              <div className="mb-4 px-3 py-2 rounded-xl bg-[#00F0FF]/10 border border-[#00F0FF]/30 text-[11px] text-[#00F0FF] font-mono">
-                Students: Enter your Gmail (<span className="font-bold">24c01@sdmit.in</span> – <span className="font-bold">24c53@sdmit.in</span>) or USN (<span className="font-bold">4SU24IS001</span> – <span className="font-bold">4SU24IS053</span>) and password <span className="font-bold underline">sdmit.in</span>
-              </div>
-            )}
 
             {selectedRole === 'teacher' && (
               <div className="mb-4 p-3 rounded-xl bg-[#B026FF]/10 border border-[#B026FF]/35 text-[11px] text-slate-200 space-y-2">
@@ -462,7 +775,25 @@ export const LoginPage = () => {
               </button>
             </form>
 
-            <div className="mt-6 text-center text-[11px] text-slate-400">
+            <div className="mt-4 text-center text-xs text-slate-400">
+              New here?{' '}
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('signup');
+                  if (selectedRole === 'admin') setSelectedRole('student');
+                  setErrorMessage('');
+                  setSuccessMessage('');
+                }}
+                className="text-[#00F0FF] font-bold hover:underline"
+              >
+                Sign Up using Gmail
+              </button>
+            </div>
+            </>
+            )}
+
+            <div className="mt-5 text-center text-[11px] text-slate-400">
               SDMIT Autonomous Academic Session 2026 • Encrypted Single Sign-On
             </div>
 

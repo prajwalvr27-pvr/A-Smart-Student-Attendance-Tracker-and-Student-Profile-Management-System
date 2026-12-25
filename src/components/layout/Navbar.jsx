@@ -98,6 +98,12 @@ export const Navbar = () => {
                   Dashboard
                 </Link>
                 <Link
+                  to="/login?mode=signup"
+                  className="px-4 py-2 text-xs font-bold text-[#00FF9D] hover:text-white bg-[#0B1026] hover:bg-[#111836] border border-[#00FF9D]/40 hover:border-[#00FF9D] rounded-xl transition-all"
+                >
+                  Sign Up
+                </Link>
+                <Link
                   to="/login"
                   className="relative inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold text-[#050814] bg-[#00F0FF] hover:bg-[#3bf4ff] shadow-neon-cyan hover:shadow-neon-cyan-lg transition-all duration-300 transform hover:-translate-y-0.5"
                 >

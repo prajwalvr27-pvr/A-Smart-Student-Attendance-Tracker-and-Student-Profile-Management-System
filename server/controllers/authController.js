@@ -329,6 +329,173 @@ export const login = asyncHandler(async (req, res) => {
   });
 });
 
+// @desc    Self-service Sign-Up using Gmail (@gmail.com or @sdmit.in)
+// @route   POST /api/auth/signup  (alias: /api/auth/register)
+// @access  Public
+export const signup = asyncHandler(async (req, res) => {
+  const {
+    name,
+    email,
+    password,
+    role = 'STUDENT',
+    identifier,
+    department = 'ISE',
+    semester = 5,
+    section = 'A',
+    phone = ''
+  } = req.body;
+
+  const cleanName = String(name || '').trim();
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanPass = String(password || '');
+  const cleanRole = String(role || 'STUDENT').trim().toUpperCase();
+
+  if (!cleanName || cleanName.length < 2) {
+    res.status(400);
+    throw new Error('Please enter your full name (minimum 2 characters).');
+  }
+
+  if (!cleanEmail || !/^[^\s@]+@(gmail\.com|sdmit\.in)$/i.test(cleanEmail)) {
+    res.status(400);
+    throw new Error('Please sign up using a valid Gmail address (@gmail.com or @sdmit.in).');
+  }
+
+  if (!cleanPass || cleanPass.length < 6) {
+    res.status(400);
+    throw new Error('Password must be at least 6 characters long.');
+  }
+
+  if (!['STUDENT', 'TEACHER'].includes(cleanRole)) {
+    res.status(400);
+    throw new Error('Self sign-up is available for Student and Teacher accounts only. Admin accounts are managed centrally.');
+  }
+
+  const cleanDept = String(department || 'ISE').trim().toUpperCase() || 'ISE';
+  const cleanSem = Math.min(8, Math.max(1, Number(semester) || 5));
+  const cleanSec = String(section || 'A').trim().toUpperCase() || 'A';
+  const cleanPhone = String(phone || '').trim();
+
+  // Check if Gmail is already registered
+  const existingEmail = await prisma.user.findUnique({ where: { email: cleanEmail } });
+  if (existingEmail) {
+    res.status(400);
+    throw new Error(`An account with Gmail "${cleanEmail}" already exists. Please Sign In instead.`);
+  }
+
+  // Resolve or auto-generate unique USN / Faculty ID
+  let cleanIdentifier = String(identifier || '').trim().toUpperCase();
+  if (!cleanIdentifier) {
+    if (cleanRole === 'STUDENT') {
+      const existingCount = await prisma.user.count({ where: { role: 'STUDENT' } });
+      let candidateNum = Math.max(54, existingCount + 2);
+      cleanIdentifier = `4SU24IS${String(candidateNum).padStart(3, '0')}`;
+      while (await prisma.user.findUnique({ where: { identifier: cleanIdentifier } })) {
+        candidateNum++;
+        cleanIdentifier = `4SU24IS${String(candidateNum).padStart(3, '0')}`;
+      }
+    } else {
+      let candidateNum = Math.floor(200 + Math.random() * 700);
+      cleanIdentifier = `FAC-${cleanDept}-${candidateNum}`;
+      while (await prisma.user.findUnique({ where: { identifier: cleanIdentifier } })) {
+        candidateNum = Math.floor(200 + Math.random() * 799);
+        cleanIdentifier = `FAC-${cleanDept}-${candidateNum}`;
+      }
+    }
+  } else {
+    const existingId = await prisma.user.findUnique({ where: { identifier: cleanIdentifier } });
+    if (existingId) {
+      res.status(400);
+      throw new Error(`${cleanRole === 'STUDENT' ? 'USN' : 'Faculty ID'} "${cleanIdentifier}" is already registered.`);
+    }
+  }
+
+  const passwordHash = await bcrypt.hash(cleanPass, 10);
+
+  const createdUser = await prisma.user.create({
+    data: {
+      name: cleanName,
+      email: cleanEmail,
+      identifier: cleanIdentifier,
+      passwordHash,
+      role: cleanRole,
+      department: cleanDept,
+      semester: cleanSem,
+      section: cleanSec,
+      phone: cleanPhone || null,
+      skills: cleanRole === 'TEACHER' ? 'Assistant Professor' : '',
+      achievements: '',
+      activities: '[]',
+      gmailAlertsEnabled: true
+    }
+  });
+
+  // Non-blocking welcome email to registered Gmail
+  emailService.sendEmail({
+    to: createdUser.email,
+    subject: 'Welcome to Smart Student Tracker — Account Created!',
+    html: `
+      <div style="font-family: Arial, sans-serif; background: #050814; color: #FFFFFF; padding: 24px; border-radius: 16px; border: 1px solid #00F0FF;">
+        <h2 style="color: #00F0FF; margin-top: 0;">Welcome, ${createdUser.name}!</h2>
+        <p>Your <strong>${createdUser.role}</strong> account has been successfully created using Gmail.</p>
+        <div style="background: #0B1026; padding: 14px; border-radius: 10px; border: 1px solid #1A234A; margin: 16px 0; font-size: 13px;">
+          <p style="margin: 4px 0;"><strong>Gmail:</strong> ${createdUser.email}</p>
+          <p style="margin: 4px 0;"><strong>${createdUser.role === 'STUDENT' ? 'USN' : 'Faculty ID'}:</strong> ${createdUser.identifier}</p>
+          <p style="margin: 4px 0;"><strong>Department:</strong> ${createdUser.department}${createdUser.role === 'STUDENT' ? ` • Sem ${createdUser.semester} (Sec ${createdUser.section})` : ''}</p>
+        </div>
+        <p style="color: #94A3B8; font-size: 12px;">Smart Student Tracker • Dual-Channel Gmail Alerts Active</p>
+      </div>
+    `
+  }).catch(() => {});
+
+  // Welcome in-app notification
+  await prisma.reminderNotification.create({
+    data: {
+      recipientId: createdUser.id,
+      title: 'Welcome to Smart Student Tracker!',
+      message: `Your ${createdUser.role.toLowerCase()} account (${createdUser.identifier}) is active with Gmail alerts enabled for ${createdUser.email}.`,
+      category: 'ANNOUNCEMENT',
+      sentToInApp: true,
+      sentToGmail: true,
+      gmailDeliveryStatus: 'DELIVERED'
+    }
+  });
+
+  const token = generateToken(createdUser.id);
+  const studentDossier = cleanRole === 'STUDENT' ? await buildStudentDossier(createdUser.id) : null;
+
+  let allClassrooms = [];
+  if (cleanRole === 'TEACHER') {
+    allClassrooms = await prisma.subjectClassroom.findMany({
+      orderBy: { code: 'asc' },
+      select: { id: true, code: true, name: true }
+    });
+  }
+
+  res.status(201).json({
+    success: true,
+    message: `Account created successfully! Welcome, ${createdUser.name} (${createdUser.identifier}).`,
+    data: {
+      id: createdUser.id,
+      name: createdUser.name,
+      email: createdUser.email,
+      identifier: createdUser.identifier,
+      role: createdUser.role.toLowerCase(),
+      department: createdUser.department,
+      semester: createdUser.semester,
+      section: createdUser.section,
+      phone: createdUser.phone || '',
+      connectedSubjectCode: cleanRole === 'TEACHER' ? (allClassrooms[0]?.code || 'BCS501') : null,
+      connectedClassroomId: cleanRole === 'TEACHER' ? (allClassrooms[0]?.id || null) : null,
+      taughtClassrooms: cleanRole === 'TEACHER' ? allClassrooms : undefined,
+      skills: [],
+      achievements: [],
+      gmailAlertsEnabled: true,
+      studentDossier,
+      token
+    }
+  });
+});
+
 // @desc    Get current user profile & overall telemetry
 // @route   GET /api/auth/me
 // @access  Private
@@ -534,6 +701,7 @@ export const getAllStudents = asyncHandler(async (req, res) => {
       attendance,
       attendanceHistory,
       overallAttendance,
+      gmailAlertsEnabled: st.gmailAlertsEnabled,
       marks
     };
   });
@@ -587,7 +755,21 @@ export const sendTestGmail = asyncHandler(async (req, res) => {
 // @route   POST /api/auth/students
 // @access  Private (Admin, Teacher)
 export const createStudent = asyncHandler(async (req, res) => {
-  const { usn, name, email, phone = '', department = 'ISE', semester = 5, section = 'A', skills = [], achievements = [] } = req.body;
+  const {
+    usn,
+    name,
+    email,
+    phone = '',
+    department = 'ISE',
+    semester = 5,
+    section = 'A',
+    skills = [],
+    achievements = [],
+    activities = [],
+    gmailAlertsEnabled = true,
+    newPassword,
+    password
+  } = req.body;
 
   if (!usn || !name || !email) {
     res.status(400);
@@ -603,10 +785,11 @@ export const createStudent = asyncHandler(async (req, res) => {
 
   if (existing) {
     res.status(400);
-    throw new Error(`Student with USN ${cleanUsn} or Email ${cleanEmail} already exists.`);
+    throw new Error(`Account with USN/ID "${cleanUsn}" or Email "${cleanEmail}" already exists.`);
   }
 
-  const passwordHash = await bcrypt.hash('sdmit.in', 10);
+  const rawPass = String(newPassword || password || 'sdmit.in').trim() || 'sdmit.in';
+  const passwordHash = await bcrypt.hash(rawPass, 10);
   const created = await prisma.user.create({
     data: {
       name: String(name).trim(),
@@ -617,11 +800,11 @@ export const createStudent = asyncHandler(async (req, res) => {
       department: String(department || 'ISE').trim(),
       semester: Number(semester) || 5,
       section: String(section || 'A').trim().toUpperCase(),
-      phone: String(phone || '').trim(),
+      phone: String(phone || '').trim() || null,
       skills: Array.isArray(skills) ? skills.join(', ') : String(skills || ''),
       achievements: Array.isArray(achievements) ? achievements.join(', ') : String(achievements || ''),
-      activities: '[]',
-      gmailAlertsEnabled: true
+      activities: Array.isArray(activities) ? JSON.stringify(activities) : (String(activities || '[]') || '[]'),
+      gmailAlertsEnabled: Boolean(gmailAlertsEnabled)
     }
   });
 
@@ -640,8 +823,8 @@ export const updateStudentRecord = asyncHandler(async (req, res) => {
   const targetKey = String(req.params.identifier || '').trim();
   const existing = await prisma.user.findFirst({
     where: {
-      role: 'STUDENT',
-      OR: [{ id: targetKey }, { identifier: targetKey.toUpperCase() }, { email: targetKey.toLowerCase() }]
+      role: req.user?.role === 'ADMIN' ? undefined : 'STUDENT',
+      OR: [{ id: targetKey }, { identifier: targetKey }, { identifier: targetKey.toUpperCase() }, { email: targetKey.toLowerCase() }]
     }
   });
 
@@ -650,12 +833,39 @@ export const updateStudentRecord = asyncHandler(async (req, res) => {
     throw new Error('Student record not found');
   }
 
-  const { usn, name, email, phone, department, semester, section, skills, achievements, activities, gmailAlertsEnabled, newPassword } = req.body;
+  const { usn, identifier, name, email, phone, role, department, semester, section, skills, achievements, activities, gmailAlertsEnabled, newPassword } = req.body;
+  const nextUsn = (usn ?? identifier) !== undefined && String(usn ?? identifier).trim()
+    ? String(usn ?? identifier).trim().toUpperCase()
+    : undefined;
+  const nextEmail = email !== undefined && String(email).trim()
+    ? String(email).trim().toLowerCase()
+    : undefined;
+
+  if (nextUsn && nextUsn !== existing.identifier) {
+    const dupId = await prisma.user.findFirst({
+      where: { identifier: nextUsn, NOT: { id: existing.id } }
+    });
+    if (dupId) {
+      res.status(400);
+      throw new Error(`USN / ID "${nextUsn}" is already assigned to ${dupId.name}.`);
+    }
+  }
+
+  if (nextEmail && nextEmail !== existing.email) {
+    const dupEmail = await prisma.user.findFirst({
+      where: { email: nextEmail, NOT: { id: existing.id } }
+    });
+    if (dupEmail) {
+      res.status(400);
+      throw new Error(`Email "${nextEmail}" is already assigned to ${dupEmail.name}.`);
+    }
+  }
+
   const updateData = {
-    identifier: usn !== undefined && String(usn).trim() ? String(usn).trim().toUpperCase() : undefined,
+    identifier: nextUsn,
     name: name !== undefined ? String(name).trim() : undefined,
-    email: email !== undefined ? String(email).trim().toLowerCase() : undefined,
-    phone: phone !== undefined ? String(phone).trim() : undefined,
+    email: nextEmail,
+    phone: phone !== undefined ? (String(phone).trim() || null) : undefined,
     department: department !== undefined ? String(department).trim() : undefined,
     semester: semester !== undefined ? Number(semester) : undefined,
     section: section !== undefined ? String(section).trim().toUpperCase() : undefined,
@@ -665,8 +875,13 @@ export const updateStudentRecord = asyncHandler(async (req, res) => {
     gmailAlertsEnabled: gmailAlertsEnabled !== undefined ? Boolean(gmailAlertsEnabled) : undefined
   };
 
-  if (newPassword && String(newPassword).trim() && req.user?.role === 'ADMIN') {
-    updateData.passwordHash = await bcrypt.hash(String(newPassword).trim(), 10);
+  if (req.user?.role === 'ADMIN') {
+    if (role !== undefined && ['ADMIN', 'TEACHER', 'STUDENT'].includes(String(role).toUpperCase())) {
+      updateData.role = String(role).toUpperCase();
+    }
+    if (newPassword && String(newPassword).trim()) {
+      updateData.passwordHash = await bcrypt.hash(String(newPassword).trim(), 10);
+    }
   }
 
   await prisma.user.update({
@@ -723,9 +938,11 @@ export const getAllTeachers = asyncHandler(async (req, res) => {
     dbId: t.id,
     name: t.name,
     email: t.email,
+    role: t.role.toLowerCase(),
     department: t.department,
     designation: t.skills || 'Assistant Professor',
     phone: t.phone || '',
+    gmailAlertsEnabled: t.gmailAlertsEnabled,
     subjects: (t.taughtClassrooms || []).map((c) => c.code),
     avatar: null
   }));
@@ -741,7 +958,7 @@ export const getAllTeachers = asyncHandler(async (req, res) => {
 // @route   POST /api/auth/teachers
 // @access  Private (Admin)
 export const createTeacher = asyncHandler(async (req, res) => {
-  const { name, email, department = 'ISE', designation = 'Assistant Professor', phone = '', subjects = [], newPassword } = req.body;
+  const { identifier: requestedId, name, email, department = 'ISE', designation = 'Assistant Professor', phone = '', subjects = [], gmailAlertsEnabled = true, newPassword } = req.body;
 
   if (!name || !email) {
     res.status(400);
@@ -749,26 +966,31 @@ export const createTeacher = asyncHandler(async (req, res) => {
   }
 
   const cleanEmail = String(email).trim().toLowerCase();
-  const existing = await prisma.user.findFirst({ where: { email: cleanEmail } });
+  const cleanId = requestedId && String(requestedId).trim()
+    ? String(requestedId).trim().toUpperCase()
+    : `FAC-${String(department || 'ISE').toUpperCase()}-${Math.floor(200 + Math.random() * 700)}`;
+
+  const existing = await prisma.user.findFirst({
+    where: { OR: [{ email: cleanEmail }, { identifier: cleanId }] }
+  });
   if (existing) {
     res.status(400);
-    throw new Error(`Account with email ${cleanEmail} already exists.`);
+    throw new Error(`Account with email "${cleanEmail}" or ID "${cleanId}" already exists.`);
   }
 
-  const identifier = `FAC-${String(department || 'ISE').toUpperCase()}-${Math.floor(200 + Math.random() * 700)}`;
   const passwordHash = await bcrypt.hash(newPassword && String(newPassword).trim() ? String(newPassword).trim() : 'faculty2026', 10);
 
   const created = await prisma.user.create({
     data: {
       name: String(name).trim(),
       email: cleanEmail,
-      identifier,
+      identifier: cleanId,
       passwordHash,
       role: 'TEACHER',
       department: String(department || 'ISE').trim(),
-      phone: String(phone || '').trim(),
+      phone: String(phone || '').trim() || null,
       skills: String(designation || 'Assistant Professor'),
-      gmailAlertsEnabled: true
+      gmailAlertsEnabled: Boolean(gmailAlertsEnabled)
     }
   });
 
@@ -799,9 +1021,11 @@ export const createTeacher = asyncHandler(async (req, res) => {
       dbId: created.id,
       name: created.name,
       email: created.email,
+      role: created.role.toLowerCase(),
       department: created.department,
       designation,
       phone: created.phone || '',
+      gmailAlertsEnabled: created.gmailAlertsEnabled,
       subjects: assignedClassrooms.map(c => c.code),
       avatar: null
     }
@@ -816,7 +1040,7 @@ export const updateTeacher = asyncHandler(async (req, res) => {
   const existing = await prisma.user.findFirst({
     where: {
       role: 'TEACHER',
-      OR: [{ id: key }, { identifier: key.toUpperCase() }, { email: key.toLowerCase() }]
+      OR: [{ id: key }, { identifier: key }, { identifier: key.toUpperCase() }, { email: key.toLowerCase() }]
     }
   });
 
@@ -825,12 +1049,34 @@ export const updateTeacher = asyncHandler(async (req, res) => {
     throw new Error('Faculty member not found');
   }
 
-  const { name, email, department, designation, phone, subjects, gmailAlertsEnabled, newPassword } = req.body;
+  const { identifier, name, email, role, department, designation, phone, subjects, gmailAlertsEnabled, newPassword } = req.body;
+  const nextId = identifier !== undefined && String(identifier).trim() ? String(identifier).trim().toUpperCase() : undefined;
+  const nextEmail = email !== undefined && String(email).trim() ? String(email).trim().toLowerCase() : undefined;
+
+  if (nextId && nextId !== existing.identifier) {
+    const dupId = await prisma.user.findFirst({ where: { identifier: nextId, NOT: { id: existing.id } } });
+    if (dupId) {
+      res.status(400);
+      throw new Error(`Faculty ID "${nextId}" is already assigned to ${dupId.name}.`);
+    }
+  }
+  if (nextEmail && nextEmail !== existing.email) {
+    const dupEmail = await prisma.user.findFirst({ where: { email: nextEmail, NOT: { id: existing.id } } });
+    if (dupEmail) {
+      res.status(400);
+      throw new Error(`Email "${nextEmail}" is already assigned to ${dupEmail.name}.`);
+    }
+  }
+
   const updateData = {
+    identifier: nextId,
     name: name !== undefined ? String(name).trim() : undefined,
-    email: email !== undefined ? String(email).trim().toLowerCase() : undefined,
+    email: nextEmail,
+    role: role !== undefined && ['ADMIN', 'TEACHER', 'STUDENT'].includes(String(role).toUpperCase())
+      ? String(role).toUpperCase()
+      : undefined,
     department: department !== undefined ? String(department).trim() : undefined,
-    phone: phone !== undefined ? String(phone).trim() : undefined,
+    phone: phone !== undefined ? (String(phone).trim() || null) : undefined,
     skills: designation !== undefined ? String(designation).trim() : undefined,
     gmailAlertsEnabled: gmailAlertsEnabled !== undefined ? Boolean(gmailAlertsEnabled) : undefined
   };
@@ -871,23 +1117,139 @@ export const updateTeacher = asyncHandler(async (req, res) => {
       dbId: updated.id,
       name: updated.name,
       email: updated.email,
+      role: updated.role.toLowerCase(),
       department: updated.department,
       designation: updated.skills || 'Assistant Professor',
       phone: updated.phone || '',
+      gmailAlertsEnabled: updated.gmailAlertsEnabled,
       subjects: assignedClassrooms.map(c => c.code),
       avatar: null
     }
   });
 });
 
-// @desc    Admin update any user account (role, email, flags, etc.)
+// @desc    Admin: Get ALL users (Admins, Teachers, Students)
+// @route   GET /api/auth/users
+// @access  Private (Admin)
+export const getAllUsers = asyncHandler(async (req, res) => {
+  const users = await prisma.user.findMany({
+    select: {
+      id: true,
+      identifier: true,
+      name: true,
+      email: true,
+      role: true,
+      department: true,
+      semester: true,
+      section: true,
+      phone: true,
+      skills: true,
+      achievements: true,
+      gmailAlertsEnabled: true,
+      createdAt: true
+    },
+    orderBy: [{ role: 'asc' }, { identifier: 'asc' }]
+  });
+
+  res.status(200).json({
+    success: true,
+    count: users.length,
+    data: users.map(u => ({ ...u, role: u.role.toLowerCase() }))
+  });
+});
+
+// @desc    Admin: Create ANY user account (ADMIN, TEACHER, STUDENT)
+// @route   POST /api/auth/users
+// @access  Private (Admin)
+export const createUserByAdmin = asyncHandler(async (req, res) => {
+  const {
+    identifier,
+    usn,
+    name,
+    email,
+    role = 'STUDENT',
+    department = 'ISE',
+    semester = 5,
+    section = 'A',
+    phone = '',
+    skills = '',
+    achievements = '',
+    gmailAlertsEnabled = true,
+    newPassword,
+    password
+  } = req.body;
+
+  const cleanRole = String(role || 'STUDENT').toUpperCase();
+  if (!['ADMIN', 'TEACHER', 'STUDENT'].includes(cleanRole)) {
+    res.status(400);
+    throw new Error('Role must be ADMIN, TEACHER, or STUDENT');
+  }
+  const cleanName = String(name || '').trim();
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanId = String(identifier || usn || '').trim();
+  if (!cleanName || !cleanEmail || !cleanId) {
+    res.status(400);
+    throw new Error('Identifier (USN / Faculty ID / Admin ID), Name, and Email are required');
+  }
+
+  const normalizedId = cleanRole === 'ADMIN' ? cleanId : cleanId.toUpperCase();
+  const dup = await prisma.user.findFirst({
+    where: { OR: [{ email: cleanEmail }, { identifier: normalizedId }] }
+  });
+  if (dup) {
+    res.status(400);
+    throw new Error(`User with Email "${cleanEmail}" or ID "${normalizedId}" already exists.`);
+  }
+
+  const defaultPass = cleanRole === 'ADMIN' ? 'Admin@123' : cleanRole === 'TEACHER' ? 'faculty2026' : 'sdmit.in';
+  const passwordHash = await bcrypt.hash(String(newPassword || password || defaultPass).trim() || defaultPass, 10);
+
+  const created = await prisma.user.create({
+    data: {
+      identifier: normalizedId,
+      name: cleanName,
+      email: cleanEmail,
+      passwordHash,
+      role: cleanRole,
+      department: String(department || 'ISE').trim(),
+      semester: Number(semester) || 5,
+      section: String(section || 'A').trim().toUpperCase(),
+      phone: String(phone || '').trim() || null,
+      skills: Array.isArray(skills) ? skills.join(', ') : String(skills || ''),
+      achievements: Array.isArray(achievements) ? achievements.join(', ') : String(achievements || ''),
+      activities: '[]',
+      gmailAlertsEnabled: Boolean(gmailAlertsEnabled)
+    }
+  });
+
+  res.status(201).json({
+    success: true,
+    message: `Created ${created.role} account ${created.name} (${created.identifier}).`,
+    data: {
+      id: created.id,
+      identifier: created.identifier,
+      name: created.name,
+      email: created.email,
+      role: created.role.toLowerCase(),
+      department: created.department,
+      semester: created.semester,
+      section: created.section,
+      phone: created.phone || '',
+      skills: created.skills || '',
+      achievements: created.achievements || '',
+      gmailAlertsEnabled: created.gmailAlertsEnabled
+    }
+  });
+});
+
+// @desc    Admin update any user account (identifier/USN, email, role, password, flags, etc.)
 // @route   PUT /api/auth/users/:id
 // @access  Private (Admin)
 export const updateUserByAdmin = asyncHandler(async (req, res) => {
   const key = String(req.params.id || '').trim();
   const existing = await prisma.user.findFirst({
     where: {
-      OR: [{ id: key }, { identifier: key.toUpperCase() }, { email: key.toLowerCase() }]
+      OR: [{ id: key }, { identifier: key }, { identifier: key.toUpperCase() }, { email: key.toLowerCase() }]
     }
   });
 
@@ -896,23 +1258,51 @@ export const updateUserByAdmin = asyncHandler(async (req, res) => {
     throw new Error('User not found');
   }
 
-  const { name, email, role, department, semester, section, phone, gmailAlertsEnabled, skills, achievements } = req.body;
+  const { identifier, usn, name, email, role, department, semester, section, phone, gmailAlertsEnabled, skills, achievements, newPassword } = req.body;
+  const nextEmail = email !== undefined && String(email).trim() ? String(email).trim().toLowerCase() : undefined;
+  const rawNextId = identifier ?? usn;
+  const nextId = rawNextId !== undefined && String(rawNextId).trim()
+    ? String(rawNextId).trim()
+    : undefined;
+
+  if (nextId && nextId !== existing.identifier) {
+    const dupId = await prisma.user.findFirst({ where: { identifier: nextId, NOT: { id: existing.id } } });
+    if (dupId) {
+      res.status(400);
+      throw new Error(`Identifier "${nextId}" is already in use by ${dupId.name}.`);
+    }
+  }
+  if (nextEmail && nextEmail !== existing.email) {
+    const dupEmail = await prisma.user.findFirst({ where: { email: nextEmail, NOT: { id: existing.id } } });
+    if (dupEmail) {
+      res.status(400);
+      throw new Error(`Email "${nextEmail}" is already in use by ${dupEmail.name}.`);
+    }
+  }
+
+  const updateData = {
+    identifier: nextId,
+    name: name !== undefined ? String(name).trim() : undefined,
+    email: nextEmail,
+    role: role !== undefined && ['ADMIN', 'TEACHER', 'STUDENT'].includes(String(role).toUpperCase())
+      ? String(role).toUpperCase()
+      : undefined,
+    department: department !== undefined ? String(department).trim() : undefined,
+    semester: semester !== undefined ? Number(semester) : undefined,
+    section: section !== undefined ? String(section).trim().toUpperCase() : undefined,
+    phone: phone !== undefined ? (String(phone).trim() || null) : undefined,
+    gmailAlertsEnabled: gmailAlertsEnabled !== undefined ? Boolean(gmailAlertsEnabled) : undefined,
+    skills: skills !== undefined ? (Array.isArray(skills) ? skills.join(', ') : String(skills)) : undefined,
+    achievements: achievements !== undefined ? (Array.isArray(achievements) ? achievements.join(', ') : String(achievements)) : undefined
+  };
+
+  if (newPassword && String(newPassword).trim()) {
+    updateData.passwordHash = await bcrypt.hash(String(newPassword).trim(), 10);
+  }
+
   const updated = await prisma.user.update({
     where: { id: existing.id },
-    data: {
-      name: name !== undefined ? String(name).trim() : undefined,
-      email: email !== undefined ? String(email).trim().toLowerCase() : undefined,
-      role: role !== undefined && ['ADMIN', 'TEACHER', 'STUDENT'].includes(String(role).toUpperCase())
-        ? String(role).toUpperCase()
-        : undefined,
-      department: department !== undefined ? String(department).trim() : undefined,
-      semester: semester !== undefined ? Number(semester) : undefined,
-      section: section !== undefined ? String(section).trim().toUpperCase() : undefined,
-      phone: phone !== undefined ? String(phone).trim() : undefined,
-      gmailAlertsEnabled: gmailAlertsEnabled !== undefined ? Boolean(gmailAlertsEnabled) : undefined,
-      skills: skills !== undefined ? (Array.isArray(skills) ? skills.join(', ') : String(skills)) : undefined,
-      achievements: achievements !== undefined ? (Array.isArray(achievements) ? achievements.join(', ') : String(achievements)) : undefined
-    }
+    data: updateData
   });
 
   res.status(200).json({
@@ -928,8 +1318,38 @@ export const updateUserByAdmin = asyncHandler(async (req, res) => {
       semester: updated.semester,
       section: updated.section,
       phone: updated.phone || '',
+      skills: updated.skills || '',
+      achievements: updated.achievements || '',
       gmailAlertsEnabled: updated.gmailAlertsEnabled
     }
+  });
+});
+
+// @desc    Admin: Delete ANY user account
+// @route   DELETE /api/auth/users/:id
+// @access  Private (Admin)
+export const deleteUserByAdmin = asyncHandler(async (req, res) => {
+  const key = String(req.params.id || '').trim();
+  const existing = await prisma.user.findFirst({
+    where: {
+      OR: [{ id: key }, { identifier: key }, { identifier: key.toUpperCase() }, { email: key.toLowerCase() }]
+    }
+  });
+
+  if (!existing) {
+    res.status(404);
+    throw new Error('User not found');
+  }
+
+  if (existing.id === req.user.id) {
+    res.status(400);
+    throw new Error('You cannot delete the currently signed-in Admin account.');
+  }
+
+  await prisma.user.delete({ where: { id: existing.id } });
+  res.status(200).json({
+    success: true,
+    message: `Deleted user ${existing.name} (${existing.identifier}).`
   });
 });
 

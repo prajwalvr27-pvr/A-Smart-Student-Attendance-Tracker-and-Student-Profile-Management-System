@@ -8,6 +8,7 @@ import {
   updateMaterial,
   deleteMaterial,
   addComment,
+  updateComment,
   deleteComment,
   createClassroom,
   updateClassroom,
@@ -41,6 +42,7 @@ router.post('/:id/materials', protect, authorize('ADMIN', 'TEACHER'), upload.sin
 router.put('/materials/:materialId', protect, authorize('ADMIN', 'TEACHER'), updateMaterial);
 router.delete('/materials/:materialId', protect, authorize('ADMIN', 'TEACHER'), deleteMaterial);
 router.post('/materials/:materialId/comments', protect, addComment);
+router.put('/comments/:commentId', protect, authorize('ADMIN', 'TEACHER'), updateComment);
 router.delete('/comments/:commentId', protect, authorize('ADMIN', 'TEACHER'), deleteComment);
 
 export default router;

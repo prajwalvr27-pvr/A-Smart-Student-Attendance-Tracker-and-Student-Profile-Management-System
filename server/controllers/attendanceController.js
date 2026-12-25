@@ -747,6 +747,62 @@ export const markSingleStudentAttendance = asyncHandler(async (req, res) => {
   });
 });
 
+// @desc    Add a custom attendance record (Admin / Teacher)
+// @route   POST /api/attendance/record
+// @access  Private (Admin, Teacher)
+export const createAttendanceRecord = asyncHandler(async (req, res) => {
+  const { usn, studentId, subjectCode, classroomId, date, session = 'Morning', status = 'PRESENT' } = req.body;
+
+  const student = await prisma.user.findFirst({
+    where: {
+      OR: [
+        { id: studentId || '' },
+        { identifier: String(usn || '').trim().toUpperCase() },
+        { email: String(usn || '').trim().toLowerCase() }
+      ]
+    }
+  });
+  if (!student) {
+    res.status(404);
+    throw new Error('Student not found');
+  }
+
+  const classroom = await prisma.subjectClassroom.findFirst({
+    where: {
+      OR: [
+        { id: classroomId || '' },
+        { code: String(subjectCode || '').trim().toUpperCase() }
+      ]
+    }
+  });
+  if (!classroom) {
+    res.status(404);
+    throw new Error('Subject classroom not found');
+  }
+
+  const validStatuses = ['PRESENT', 'ABSENT', 'LATE'];
+  const cleanStatus = validStatuses.includes(String(status).toUpperCase()) ? String(status).toUpperCase() : 'PRESENT';
+  const sessionDate = date || new Date().toISOString().split('T')[0];
+
+  const created = await prisma.attendanceRecord.create({
+    data: {
+      studentId: student.id,
+      classroomId: classroom.id,
+      date: String(sessionDate).trim(),
+      session: String(session || 'Morning').trim(),
+      status: cleanStatus,
+      markedById: req.user.id
+    },
+    include: { classroom: true, student: true }
+  });
+
+  res.status(201).json({
+    success: true,
+    message: `Added ${cleanStatus} attendance record for ${student.identifier} in ${classroom.code} (${sessionDate}).`,
+    data: created
+  });
+});
+
 // @desc    Update a specific attendance record by ID (Admin / Teacher)
 // @route   PUT /api/attendance/record/:id
 // @access  Private (Admin, Teacher)

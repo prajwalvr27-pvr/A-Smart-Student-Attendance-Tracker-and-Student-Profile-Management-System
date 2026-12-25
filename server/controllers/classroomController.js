@@ -355,6 +355,29 @@ export const deleteMaterial = asyncHandler(async (req, res) => {
   });
 });
 
+// @desc    Update comment on a material / stream post (Admin / Teacher)
+// @route   PUT /api/classrooms/comments/:commentId
+// @access  Private (Admin, Teacher)
+export const updateComment = asyncHandler(async (req, res) => {
+  const { commentId } = req.params;
+  const { content } = req.body;
+  if (!content || !String(content).trim()) {
+    res.status(400);
+    throw new Error('Comment text cannot be empty');
+  }
+  const existing = await prisma.classroomComment.findUnique({ where: { id: commentId } });
+  if (!existing) {
+    res.status(404);
+    throw new Error('Comment not found');
+  }
+  const updated = await prisma.classroomComment.update({
+    where: { id: commentId },
+    data: { content: String(content).trim() },
+    include: { author: { select: { id: true, name: true, role: true } } }
+  });
+  res.status(200).json({ success: true, message: 'Comment updated successfully.', data: updated });
+});
+
 // @desc    Delete comment on a material / stream post
 // @route   DELETE /api/classrooms/comments/:commentId
 // @access  Private (Admin, Teacher)
@@ -441,7 +464,7 @@ export const updateClassroom = asyncHandler(async (req, res) => {
     throw new Error('Classroom not found');
   }
 
-  const { code, name, credits, semester, department, teacherId, faculty } = req.body;
+  const { code, name, credits, semester, department, classCode, teacherId, faculty } = req.body;
   let resolvedTeacherId = undefined;
 
   if (teacherId || faculty) {
@@ -462,10 +485,29 @@ export const updateClassroom = asyncHandler(async (req, res) => {
     }
   }
 
+  const nextCode = code !== undefined && String(code).trim() ? String(code).trim().toUpperCase() : undefined;
+  const nextClassCode = classCode !== undefined && String(classCode).trim() ? String(classCode).trim().toUpperCase() : undefined;
+
+  if (nextCode && nextCode !== existing.code) {
+    const dup = await prisma.subjectClassroom.findFirst({ where: { code: nextCode, NOT: { id: existing.id } } });
+    if (dup) {
+      res.status(400);
+      throw new Error(`Course code "${nextCode}" already exists.`);
+    }
+  }
+  if (nextClassCode && nextClassCode !== existing.classCode) {
+    const dup = await prisma.subjectClassroom.findFirst({ where: { classCode: nextClassCode, NOT: { id: existing.id } } });
+    if (dup) {
+      res.status(400);
+      throw new Error(`Join code "${nextClassCode}" already exists.`);
+    }
+  }
+
   const updated = await prisma.subjectClassroom.update({
     where: { id: existing.id },
     data: {
-      code: code !== undefined ? String(code).trim().toUpperCase() : undefined,
+      code: nextCode,
+      classCode: nextClassCode,
       name: name !== undefined ? String(name).trim() : undefined,
       credits: credits !== undefined ? Number(credits) : undefined,
       semester: semester !== undefined ? Number(semester) : undefined,

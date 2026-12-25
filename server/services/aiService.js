@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { GoogleGenAI } from '@google/genai';
 import { PrismaClient } from '@prisma/client';
 import { dispatchDualChannelAlert, sendInstantGmail, sendInstantPhoneSms } from './instantAlertService.js';
 
@@ -33,94 +34,124 @@ async function extractTextFromPdf(buffer) {
 }
 
 /**
- * Smart Academic AI Engine with Google Gemini 2.5/Flash & Resilient Cascade
+ * Smart Academic AI Engine powered by official @google/genai SDK (Interactions API + Gemini Helium)
  */
 export class AIService {
   constructor() {
-    this.apiKey = process.env.GEMINI_API_KEY || '';
-    // Model cascade order: gemini-2.5-flash (requested) -> gemini-flash-lite-latest (fast & active) -> gemini-3.8-flash -> gemini-3.5-flash-lite
+    this._client = null;
+    this._clientKey = '';
+    // Current non-deprecated Gemini models in cascade order
     this.models = [
-      'gemini-2.5-flash',
-      'gemini-flash-lite-latest',
-      'gemini-3.8-flash',
+      'gemini-helium',
       'gemini-3.5-flash-lite'
     ];
   }
 
   /**
-   * Core Gemini API Caller with Model Cascading & Zero-Crash Local Fallback
+   * Lazily initialize GoogleGenAI so dotenv has already populated process.env.GEMINI_API_KEY
    */
-  async callGemini({ prompt, inlineData, systemInstruction, maxTokens = 2048, temperature = 0.3 }) {
-    const apiKey = this.apiKey || process.env.GEMINI_API_KEY || '';
-    if (!apiKey) {
-      console.log('ℹ️ [Gemini AI] No API key present. Using high-fidelity local academic intelligence.');
-      return { text: null, modelUsed: 'LOCAL_ENGINE', error: 'NO_API_KEY' };
+  getClient() {
+    const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+    if (!apiKey || apiKey.toLowerCase().includes('your-gemini-api-key')) {
+      return null;
+    }
+    if (!this._client || this._clientKey !== apiKey) {
+      this._client = new GoogleGenAI({ apiKey });
+      this._clientKey = apiKey;
+    }
+    return this._client;
+  }
+
+  isConfigured() {
+    return Boolean(this.getClient());
+  }
+
+  /**
+   * Core Gemini Interactions API Caller using @google/genai SDK
+   * Supports system_instruction, stateful multi-turn (previous_interaction_id), and PDF documents.
+   */
+  async callGemini({ prompt, inlineData, systemInstruction, maxTokens = 2048, previousInteractionId = null }) {
+    const client = this.getClient();
+    if (!client) {
+      console.log('ℹ️ [Gemini AI] No valid GEMINI_API_KEY present. Using local academic fallback.');
+      return { text: null, interactionId: null, modelUsed: 'LOCAL_ENGINE', isLiveGemini: false, error: 'NO_API_KEY' };
     }
 
-    const contents = [];
-    const parts = [];
-
-    if (prompt) {
-      parts.push({ text: prompt });
-    }
-
-    if (inlineData && inlineData.data) {
-      parts.push({
-        inline_data: {
-          mime_type: inlineData.mimeType || 'application/pdf',
-          data: inlineData.data
-        }
-      });
-    }
-
-    contents.push({ role: 'user', parts });
-
-    const payload = {
-      contents,
-      generationConfig: {
-        temperature,
-        maxOutputTokens: maxTokens
-      }
-    };
-
-    if (systemInstruction) {
-      payload.system_instruction = {
-        parts: [{ text: systemInstruction }]
-      };
-    }
+    const input = inlineData && inlineData.data
+      ? [
+          {
+            type: 'document',
+            mime_type: inlineData.mimeType || 'application/pdf',
+            data: inlineData.data
+          },
+          {
+            type: 'text',
+            text: prompt || 'Analyze this document.'
+          }
+        ]
+      : (prompt || '');
 
     for (const model of this.models) {
-      try {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-        const response = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(6000)
-        });
-
-        if (response.ok) {
-          const data = await response.json();
-          const candidateText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (candidateText) {
-            console.log(`✅ [Gemini AI] Success via model: ${model}`);
-            return {
-              text: candidateText.trim(),
-              modelUsed: model,
-              status: 200
-            };
-          }
-        } else {
-          const errData = await response.json().catch(() => ({}));
-          console.warn(`⚠️ [Gemini AI] Model ${model} returned HTTP ${response.status}:`, errData?.error?.message || response.statusText);
+      const attempt = async (usePrevId) => {
+        const generation_config = { max_output_tokens: maxTokens };
+        if (model === 'gemini-helium') {
+          generation_config.thinking_level = 'low';
         }
-      } catch (networkErr) {
-        console.warn(`⚠️ [Gemini AI] Network issue connecting to ${model}:`, networkErr.message);
+
+        const params = {
+          model,
+          input,
+          generation_config
+        };
+
+        if (systemInstruction) {
+          params.system_instruction = systemInstruction;
+        }
+        if (usePrevId && previousInteractionId) {
+          params.previous_interaction_id = previousInteractionId;
+        }
+
+        const interaction = await Promise.race([
+          client.interactions.create(params),
+          new Promise((_, reject) =>
+            setTimeout(() => reject(new Error('Gemini request timed out')), 35000)
+          )
+        ]);
+
+        const text = (interaction?.output_text || '').trim();
+        if (text) {
+          return {
+            text,
+            interactionId: interaction.id || null,
+            modelUsed: model,
+            isLiveGemini: true,
+            status: 200
+          };
+        }
+        throw new Error(`Empty output_text (status: ${interaction?.status || 'unknown'})`);
+      };
+
+      try {
+        const result = await attempt(true);
+        console.log(`✅ [Gemini AI] Live response via ${result.modelUsed}`);
+        return result;
+      } catch (err) {
+        console.warn(`⚠️ [Gemini AI] ${model} failed:`, err.message);
+        // If chaining a previous_interaction_id failed (e.g. expired or cross-model), retry once cleanly
+        if (previousInteractionId) {
+          try {
+            const retryRes = await attempt(false);
+            console.log(`✅ [Gemini AI] Retry without previous_interaction_id succeeded via ${retryRes.modelUsed}`);
+            return retryRes;
+          } catch (retryErr) {
+            console.warn(`⚠️ [Gemini AI] ${model} retry failed:`, retryErr.message);
+          }
+        }
       }
     }
 
-    console.log('ℹ️ [Gemini AI] All online models exhausted or unreachable. Using robust local academic reasoning.');
-    return { text: null, modelUsed: 'LOCAL_FALLBACK', error: 'API_UNREACHABLE' };
+    console.log('ℹ️ [Gemini AI] All online Gemini models exhausted. Using local academic fallback.');
+    return { text: null, interactionId: null, modelUsed: 'LOCAL_FALLBACK', isLiveGemini: false, error: 'API_UNREACHABLE' };
   }
 
   /**
@@ -170,8 +201,7 @@ Requirements in your response:
 
     const aiRes = await this.callGemini({
       prompt: userPrompt,
-      systemInstruction: systemPrompt,
-      temperature: 0.2
+      systemInstruction: systemPrompt
     });
 
     let planText = aiRes.text;
@@ -315,8 +345,7 @@ Provide 5 examination-style practice questions (mix of conceptual, analytical, a
       prompt: userPrompt,
       inlineData,
       systemInstruction,
-      maxTokens: 3000,
-      temperature: 0.25
+      maxTokens: 3000
     });
 
     let explanationText = aiResult.text;
@@ -377,21 +406,26 @@ This document covers comprehensive engineering foundations for **${topicName}** 
   }
 
   /**
-   * 3. ROLE- & INTENT-ADAPTIVE AI CHAT ASSISTANT
+   * 3. REAL GEMINI MULTI-TURN CHAT ASSISTANT (Grounded in live SQLite data + action triggers)
    */
-  async chatWithBot({ user, message, context = {} }) {
+  async chatWithBot({ user, message, context = {}, previousInteractionId = null }) {
     const cleanMsg = (message || '').trim();
+    if (!cleanMsg) {
+      return {
+        reply: 'Please type a message or question for Gemini.',
+        category: 'EMPTY',
+        isLiveGemini: false
+      };
+    }
+
     const lower = cleanMsg.toLowerCase();
     const role = (user?.role || 'STUDENT').toUpperCase();
-    const studentName = user?.name || 'Student';
-    const overallAtt = context.overallAttendance ?? 0;
-    const sgpa = context.sgpa ?? 0;
+    const studentName = user?.name || 'User';
 
     // ==============================================================
-    // A. TEACHER & ADMIN ACTIONS
+    // A. EXPLICIT EMAIL/DB ACTION TRIGGERS (Teacher / Admin)
     // ==============================================================
     if (role === 'TEACHER' || role === 'ADMIN') {
-      // 1. Trigger Auto-Notification for Low CIE/Assignment & <75% Shortage
       if (
         lower.includes('send warning') ||
         lower.includes('auto-mail') ||
@@ -413,90 +447,133 @@ This document covers comprehensive engineering foundations for **${topicName}** 
 • **Faculty Report:** Consolidated audit sent to your faculty portal and email.`,
           category: 'TEACHER_ACTION',
           actionExecuted: 'AUTO_NOTIFY_SHORTAGE_AND_MARKS',
-          telemetry: notifyResult
-        };
-      }
-
-      // 2. Query Weak Students / At-Risk Cohort
-      if (
-        lower.includes('who is weak') ||
-        lower.includes('weak in') ||
-        lower.includes('low attendance') ||
-        lower.includes('at-risk') ||
-        lower.includes('at risk') ||
-        lower.includes('shortage list')
-      ) {
-        const atRiskStudents = await prisma.user.findMany({
-          where: { role: 'STUDENT' },
-          include: {
-            attendanceRecords: true,
-            academicMarks: { include: { classroom: true } }
-          }
-        });
-
-        const flagged = [];
-        for (const st of atRiskStudents) {
-          const totalAtt = st.attendanceRecords.length;
-          const attendedAtt = st.attendanceRecords.filter(r => r.status === 'PRESENT').length;
-          const attPct = totalAtt > 0 ? Number(((attendedAtt / totalAtt) * 100).toFixed(1)) : 0;
-
-          const lowMarks = st.academicMarks.filter(m => !m.isEligible || m.bothAvg < 20 || m.totalMarks < 50);
-
-          if ((totalAtt > 0 && attPct < 75) || lowMarks.length > 0) {
-            flagged.push({
-              name: st.name,
-              usn: st.identifier,
-              phone: st.phone || 'N/A',
-              email: st.email,
-              attPct: totalAtt > 0 ? `${attPct}%` : 'No Sessions',
-              rawAttPct: attPct,
-              weakCount: lowMarks.length,
-              subjects: lowMarks.map(m => m.classroom?.code || 'Course').join(', ')
-            });
-          }
-        }
-
-        if (flagged.length === 0) {
-          return {
-            reply: `✅ **Institutional Audit:** Zero students flagged with <75% attendance shortage or low internal marks.`,
-            category: 'TEACHER_QUERY'
-          };
-        }
-
-        const studentListText = flagged.map(s => 
-          `• **${s.name}** (${s.usn}) — Attendance: **${s.attPct}** ${s.rawAttPct > 0 && s.rawAttPct < 75 ? '🚨' : ''} | Low Marks: ${s.weakCount > 0 ? `⚠️ in ${s.subjects}` : 'None'} | 📧 ${s.email}`
-        ).join('\n');
-
-        return {
-          reply: `📋 **Academic Diagnostic Report: ${flagged.length} Student(s) Requiring Attention:**
-
-${studentListText}
-
-💡 *You can type **"Send warning emails to all weak students"** to trigger automated Gemini recovery roadmaps to their Gmail!*`,
-          category: 'TEACHER_QUERY'
+          telemetry: notifyResult,
+          modelUsed: 'ACTION_ENGINE',
+          isLiveGemini: false
         };
       }
     }
 
     // ==============================================================
-    // B. STUDENT ACTIONS
+    // B. EXPLICIT EMAIL ACTION TRIGGER (Student)
     // ==============================================================
-    if (role === 'STUDENT') {
-      // 1. Email My Full Marks & Attendance Report
-      if (
-        lower.includes('email my') ||
+    if (
+      role === 'STUDENT' &&
+      (lower.includes('email my') ||
         lower.includes('send my current marks') ||
         lower.includes('send marks to my gmail') ||
         lower.includes('email my marks') ||
         lower.includes('email my scorecard') ||
-        lower.includes('send scorecard')
-      ) {
+        lower.includes('send scorecard'))
+    ) {
+      const studentRecord = await prisma.user.findFirst({
+        where: {
+          OR: [
+            { id: user.id || '' },
+            { identifier: (user.identifier || '4SU24IS001').toUpperCase() },
+            { email: (user.email || user.identifier || '').toLowerCase() }
+          ]
+        },
+        include: {
+          attendanceRecords: { include: { classroom: true } },
+          academicMarks: { include: { classroom: true } }
+        }
+      });
+
+      if (studentRecord && studentRecord.email) {
+        const totalAtt = studentRecord.attendanceRecords.length;
+        const attendedAtt = studentRecord.attendanceRecords.filter(r => r.status === 'PRESENT').length;
+        const attPct = totalAtt > 0 ? Number(((attendedAtt / totalAtt) * 100).toFixed(1)) : 0;
+        const sgpaVal = context.sgpa ?? 0;
+
+        const emailSubject = `📊 [Official Scorecard] 5th Sem ISE Marks & Attendance Dossier for ${studentRecord.name}`;
+        const emailHtml = `
+          <div style="font-family: Arial, sans-serif; background: #050814; color: #FFFFFF; padding: 24px; border-radius: 16px; border: 2px solid #00F0FF;">
+            <h2 style="color: #00F0FF; margin-top: 0;">Smart Student Tracker • Official Academic Dossier</h2>
+            <p>Dear <strong>${studentRecord.name}</strong> (${studentRecord.identifier}),</p>
+            <p>Here is your verified academic dossier requested via the Gemini AI Copilot:</p>
+            <div style="background: #0B1026; padding: 16px; border-radius: 12px; border: 1px solid #1A234A; margin: 16px 0;">
+              <p style="margin: 4px 0;">📊 <strong>Cumulative Attendance:</strong> ${attendedAtt}/${totalAtt} sessions (${attPct}%)</p>
+              <p style="margin: 4px 0;">🎯 <strong>Current SGPA:</strong> ${sgpaVal}</p>
+              <p style="margin: 4px 0;">🏫 <strong>Department:</strong> 5th Sem Information Science &amp; Engineering (ISE)</p>
+            </div>
+            <p style="color: #94A3B8; font-size: 11px; margin-top: 20px;">Dispatched instantly by Smart Student Tracker Gemini AI Engine.</p>
+          </div>
+        `.trim();
+
+        dispatchDualChannelAlert({
+          email: studentRecord.email,
+          phone: studentRecord.phone,
+          subject: emailSubject,
+          htmlBody: emailHtml,
+          smsText: `[SCORECARD] ${studentRecord.name} (${studentRecord.identifier}): Attendance: ${attendedAtt}/${totalAtt} (${attPct}%), SGPA: ${sgpaVal}.`
+        });
+
+        return {
+          reply: `📧 **Scorecard Dispatched!** I have sent your live 5th Sem ISE dossier (${attendedAtt}/${totalAtt} classes, ${attPct}% attendance) to **${studentRecord.email}**${studentRecord.phone ? ` and SMS (**${studentRecord.phone}**)` : ''}.`,
+          category: 'SCORECARD_DISPATCHED',
+          modelUsed: 'ACTION_ENGINE',
+          isLiveGemini: false
+        };
+      }
+    }
+
+    // ==============================================================
+    // C. BUILD LIVE SQLITE CONTEXT SNAPSHOT FOR REAL GEMINI CHAT
+    // ==============================================================
+    let liveDbContext = '';
+    try {
+      const classrooms = await prisma.subjectClassroom.findMany({
+        select: { code: true, name: true, credits: true, semester: true, department: true },
+        orderBy: { code: 'asc' }
+      });
+      const courseList = classrooms.map(c => `- ${c.code}: ${c.name} (${c.credits} cr, ${c.department} Sem ${c.semester})`).join('\n');
+
+      if (role === 'TEACHER' || role === 'ADMIN') {
+        const totalStudents = await prisma.user.count({ where: { role: 'STUDENT' } });
+        const totalTeachers = await prisma.user.count({ where: { role: 'TEACHER' } });
+        const totalAttRecords = await prisma.attendanceRecord.count();
+        const totalMarksRecords = await prisma.academicMark.count();
+
+        let flaggedSummary = 'No students currently flagged (fresh attendance/marks records).';
+        if (totalAttRecords > 0 || totalMarksRecords > 0) {
+          const cohort = await prisma.user.findMany({
+            where: { role: 'STUDENT' },
+            include: {
+              attendanceRecords: true,
+              academicMarks: { include: { classroom: true } }
+            }
+          });
+          const flagged = [];
+          for (const st of cohort) {
+            const tot = st.attendanceRecords.length;
+            const pres = st.attendanceRecords.filter(r => r.status === 'PRESENT').length;
+            const pct = tot > 0 ? Number(((pres / tot) * 100).toFixed(1)) : null;
+            const lowM = st.academicMarks.filter(m => !m.isEligible || m.bothAvg < 20 || m.totalMarks < 50);
+            if ((pct !== null && pct < 75) || lowM.length > 0) {
+              flagged.push(`${st.name} (${st.identifier}): Att=${pct !== null ? pct + '%' : 'N/A'}, LowMarks=${lowM.map(m => m.classroom?.code).join(',') || 'None'}`);
+            }
+          }
+          flaggedSummary = flagged.length > 0
+            ? flagged.slice(0, 20).join('; ')
+            : 'All recorded students currently meet attendance & marks thresholds.';
+        }
+
+        liveDbContext = `LIVE INSTITUTIONAL DATABASE SNAPSHOT:
+- Total Students: ${totalStudents}
+- Total Teachers: ${totalTeachers}
+- Total Attendance Sessions Recorded: ${totalAttRecords}
+- Total Marks Records Entered: ${totalMarksRecords}
+- Flagged / At-Risk Students: ${flaggedSummary}
+- Courses (${classrooms.length}):
+${courseList}`;
+      } else {
         const studentRecord = await prisma.user.findFirst({
           where: {
             OR: [
               { id: user.id || '' },
-              { identifier: (user.identifier || '4SU24IS001').toUpperCase() },
-              { email: (user.email || user.identifier || '').toLowerCase() }
+              { identifier: (user.identifier || '').toUpperCase() },
+              { email: (user.email || '').toLowerCase() }
             ]
           },
           include: {
@@ -505,189 +582,74 @@ ${studentListText}
           }
         });
 
-        if (studentRecord && studentRecord.email) {
-          const totalAtt = studentRecord.attendanceRecords.length;
-          const attendedAtt = studentRecord.attendanceRecords.filter(r => r.status === 'PRESENT').length;
-          const attPct = totalAtt > 0 ? Number(((attendedAtt / totalAtt) * 100).toFixed(1)) : 0;
+        const tot = studentRecord?.attendanceRecords?.length || 0;
+        const pres = studentRecord?.attendanceRecords?.filter(r => r.status === 'PRESENT').length || 0;
+        const overallPct = tot > 0 ? Number(((pres / tot) * 100).toFixed(1)) : null;
 
-          const emailSubject = `📊 [Official Scorecard] 5th Sem ISE Marks & Attendance Dossier for ${studentRecord.name}`;
-          const emailHtml = `
-            <div style="font-family: Arial, sans-serif; background: #050814; color: #FFFFFF; padding: 24px; border-radius: 16px; border: 2px solid #00F0FF;">
-              <h2 style="color: #00F0FF; margin-top: 0;">Smart Student Tracker • Official Academic Dossier</h2>
-              <p>Dear <strong>${studentRecord.name}</strong> (${studentRecord.identifier}),</p>
-              <p>Here is your verified academic dossier requested via the AI Copilot:</p>
-              
-              <div style="background: #0B1026; padding: 16px; border-radius: 12px; border: 1px solid #1A234A; margin: 16px 0;">
-                <p style="margin: 4px 0;">📊 <strong>Cumulative Attendance:</strong> ${attendedAtt}/${totalAtt} sessions (${attPct}%)</p>
-                <p style="margin: 4px 0;">🎯 <strong>Current SGPA:</strong> ${sgpa}</p>
-                <p style="margin: 4px 0;">🏫 <strong>Department:</strong> 5th Sem Information Science & Engineering (ISE)</p>
-              </div>
+        const attBySub = {};
+        (studentRecord?.attendanceRecords || []).forEach(r => {
+          const code = r.classroom?.code || 'OTHER';
+          if (!attBySub[code]) attBySub[code] = { present: 0, total: 0 };
+          attBySub[code].total++;
+          if (r.status === 'PRESENT') attBySub[code].present++;
+        });
+        const attLines = Object.entries(attBySub).map(([code, v]) => `${code}: ${v.present}/${v.total} (${((v.present / v.total) * 100).toFixed(1)}%)`);
+        const markLines = (studentRecord?.academicMarks || []).map(m => `${m.classroom?.code}: Internal=${m.internalTotal}/50, SEE=${m.seeMarks}/100, Total=${m.totalMarks}/100, Grade=${m.grade}`);
 
-              <h3 style="color: #00FF9D; margin-top: 20px;">Continuous Internal Evaluation (CIE) Marks</h3>
-              <table style="width: 100%; border-collapse: collapse; font-size: 13px; text-align: left;">
-                <thead>
-                  <tr style="background: #111836; color: #00F0FF;">
-                    <th style="padding: 8px; border: 1px solid #1A234A;">Course</th>
-                    <th style="padding: 8px; border: 1px solid #1A234A;">CIE 1 (50)</th>
-                    <th style="padding: 8px; border: 1px solid #1A234A;">CIE 2 (50)</th>
-                    <th style="padding: 8px; border: 1px solid #1A234A;">Assignment (20)</th>
-                    <th style="padding: 8px; border: 1px solid #1A234A;">Total (100)</th>
-                    <th style="padding: 8px; border: 1px solid #1A234A;">Grade</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${studentRecord.academicMarks.map(m => `
-                    <tr style="border-bottom: 1px solid #1A234A;">
-                      <td style="padding: 8px; font-weight: bold;">${m.classroom?.code || 'Course'}</td>
-                      <td style="padding: 8px;">${m.cie1}</td>
-                      <td style="padding: 8px;">${m.cie2}</td>
-                      <td style="padding: 8px;">${m.assignmentMarks}</td>
-                      <td style="padding: 8px; color: #00FF9D; font-weight: bold;">${m.totalMarks}</td>
-                      <td style="padding: 8px; font-weight: bold;">${m.grade}</td>
-                    </tr>
-                  `).join('')}
-                </tbody>
-              </table>
-
-              <p style="color: #94A3B8; font-size: 11px; margin-top: 20px;">Dispatched instantly by Smart Student Tracker AI Engine.</p>
-            </div>
-          `.trim();
-
-          const smsText = `[SCORECARD] ${studentRecord.name} (${studentRecord.identifier}): Attendance: ${attPct}%, SGPA: ${sgpa}. Full subject marks breakdown sent to your registered Gmail (${studentRecord.email}).`;
-
-          dispatchDualChannelAlert({
-            email: studentRecord.email,
-            phone: studentRecord.phone,
-            subject: emailSubject,
-            htmlBody: emailHtml,
-            smsText
-          });
-
-          return {
-            reply: `📧 **Scorecard Dispatched!** I have sent your complete 5th Semester ISE Marks Dossier & Attendance Telemetry directly to your **Gmail** (**${studentRecord.email}**)${studentRecord.phone ? ` and mobile SMS (**${studentRecord.phone}**)` : ''}.`,
-            category: 'SCORECARD_DISPATCHED'
-          };
-        }
+        liveDbContext = `LIVE STUDENT DATABASE SNAPSHOT (Strictly for ${studentRecord?.name || studentName}):
+- USN: ${studentRecord?.identifier || user?.identifier || 'N/A'}
+- Department: ${studentRecord?.department || 'ISE'}, Semester: ${studentRecord?.semester || 5}, Section: ${studentRecord?.section || 'A'}
+- Overall Attendance: ${tot > 0 ? `${pres}/${tot} (${overallPct}%)` : '0 classes recorded yet (fresh attendance)'}
+- Per-Subject Attendance: ${attLines.length > 0 ? attLines.join('; ') : 'None recorded yet'}
+- Academic Marks: ${markLines.length > 0 ? markLines.join('; ') : 'None entered yet'}
+- Enrolled Courses:
+${courseList}`;
       }
-
-      // 2. Marks required in SEE for target SGPA / What-If
-      if (
-        lower.includes('sgpa') ||
-        lower.includes('cgpa') ||
-        lower.includes('marks needed') ||
-        lower.includes('see') ||
-        lower.includes('target') ||
-        lower.includes('how much do i need')
-      ) {
-        return {
-          reply: `🎯 **VTU Target SGPA Optimization Breakdown for ${studentName}:**
-Your current SGPA is **${sgpa}**. Under the VTU Autonomous 10-point credit grading system:
-• To hit a **9.0+ SGPA (Grade Point ≥ 9 / O & A+ Grades)**:
-  - Internal Assessment Target: Maintain an average CIE score of **43+/50** (CIE 1 & 2 best-of-two + Assignment).
-  - SEE Examination Target: Score **78+/100** in Theory Semester End Exams.
-  - Practical Lab Target: Score **46+/50** in laboratory exams (BAIL504).
-• To hit an **8.5 SGPA**:
-  - Maintain a CIE average of **38/50** and score **68+/100** in the Semester End Exams.
-Open the **SGPA What-If Simulator** in the Calculators tab to model exact subject grade weights!`,
-          category: 'ACADEMIC_PROJECTION',
-          suggestedAction: '/calculators'
-        };
-      }
-
-      // 3. Can I bunk tomorrow? / Attendance safe buffer
-      if (
-        lower.includes('bunk') ||
-        lower.includes('skip') ||
-        lower.includes('miss class') ||
-        lower.includes('can i miss')
-      ) {
-        if (overallAtt < 75) {
-          return {
-            reply: `🚨 **Critical Attendance Debarment Warning:**
-Your current cumulative attendance is **${overallAtt}%** (strictly below the mandatory 75% VTU threshold).
-You **cannot afford to miss any classes**. Missing even a single class will cause examination disqualification. You must attend the next **${Math.max(1, Math.ceil((0.75 * 24 - 15) / 0.25))} consecutive classes** without absenting to recover!`,
-            category: 'ATTENDANCE_RISK',
-            suggestedAction: '/calculators'
-          };
-        } else if (overallAtt < 85) {
-          return {
-            reply: `⚠️ **Caution:** Your current attendance is **${overallAtt}%**. While legally above 75%, you are in the cautionary buffer zone. Missing classes this week risks dropping you below the threshold. I advise full attendance.`,
-            category: 'ATTENDANCE_WARNING',
-            suggestedAction: '/calculators'
-          };
-        } else {
-          const buffer = Math.floor((overallAtt - 75) / 2.5);
-          return {
-            reply: `✅ **Safe Standing:** Your attendance is strong at **${overallAtt}%**. Statistically, you have a safety cushion of approximately **${Math.max(1, buffer)} class(es)** before touching the 75% cutoff. Maintaining ≥85% guarantees full internal attendance bonus marks!`,
-            category: 'ATTENDANCE_SAFE',
-            suggestedAction: '/calculators'
-          };
-        }
-      }
-
-      // 4. Explain Module PDF
-      if (lower.includes('explain module') || lower.includes('explain pdf') || lower.includes('summarize note')) {
-        return {
-          reply: `📑 **Classroom PDF Note Explainer:**
-I can analyze any classroom note directly using multimodal Gemini 2.5 Flash!
-Simply navigate to the **Smart Classroom & Notes Hub** (` + `/classroom` + `), open any course (e.g. BCS501, BCS502, BCS503, BAIL504, BCS515B, BIS586, BRMK557, BCS508), and click **"✨ AI Analyze & Explain Full PDF"** on any note card. I will read every page, formula, and diagram to generate:
-1. Executive Summary
-2. Concept Breakdown
-3. Exam High-Yield Points
-4. 5 Auto-Generated Practice Questions with Detailed Answers`,
-          category: 'PDF_EXPLAINER',
-          suggestedAction: '/classroom'
-        };
-      }
+    } catch (dbErr) {
+      console.warn('⚠️ [Gemini AI] Live DB context lookup notice:', dbErr.message);
+      liveDbContext = `Department: ISE (Information Science & Engineering), Semester 5.`;
     }
 
     // ==============================================================
-    // C. GENERAL GEMINI ACADEMIC COPILOT RESPONSE
+    // D. CALL REAL GEMINI MODEL (Interactions API + Multi-Turn)
     // ==============================================================
-    const systemPrompt = `You are the Smart Academic AI Copilot for "Smart Student Tracker with Intelligent Attendance Management And Comprehensive Academic Profile System" at an autonomous engineering college affiliated with VTU.
-The student/user is in the 5th Semester, Information Science & Engineering (ISE) Department.
-Subjects include:
-- BCS501: Software Engineering & Project Management (4 Credits)
-- BCS502: Computer Networks (4 Credits)
-- BCS503: Theory of Computation (4 Credits)
-- BAIL504: Data Visualization Lab (1 Credit)
-- BCS515B: Artificial Intelligence (3 Credits)
-- BIS586: Mini Project (2 Credits)
-- BRMK557: Research Methodology and IPR (3 Credits)
-- BCS508: Environmental Studies and E-waste Management (1 Credit)
+    const systemPrompt = `You are the real Google Gemini AI Academic Copilot embedded inside "Smart Student Tracker" (an autonomous VTU engineering college platform for the Information Science & Engineering / ISE department).
 
-User Name: ${studentName} (${user?.identifier || '4SU24IS001'})
-User Role: ${role}
-Current Attendance: ${overallAtt}%
-Current SGPA: ${sgpa}
+Active User: ${studentName} (${user?.identifier || 'Guest'}) | Role: ${role}
 
-Provide concise, highly accurate, and helpful academic guidance with markdown styling.`;
+${liveDbContext}
+
+Guidelines:
+- Always ground attendance, marks, student count, and course facts strictly in the LIVE DATABASE SNAPSHOT above. Never invent fake percentages or fake grades when 0 records exist — state clearly that no sessions/marks are recorded yet.
+- Answer ANY academic, coding, math, exam prep, VTU regulations, attendance planning, or general question naturally and helpfully.
+- VTU attendance cutoff is 75% (85% recommended safe zone). Minimum internal average is 10/25 per test/IA and 20/50 average of both sums.
+- App pages you can mention when helpful: /dashboard, /classroom (PDF notes & "AI Analyze & Explain Full PDF"), /calculators (Attendance Predictor & SGPA Calculator), /reminders.
+- Keep responses clear, concise, well-formatted with clean markdown.`;
 
     const aiRes = await this.callGemini({
       prompt: cleanMsg,
       systemInstruction: systemPrompt,
-      temperature: 0.3
+      maxTokens: 2048,
+      previousInteractionId
     });
 
     if (aiRes.text) {
       return {
         reply: aiRes.text,
-        category: 'GEMINI_LIVE',
-        modelUsed: aiRes.modelUsed
+        interactionId: aiRes.interactionId,
+        modelUsed: aiRes.modelUsed,
+        isLiveGemini: true,
+        category: 'GEMINI_LIVE'
       };
     }
 
-    // Default Fallback
+    // Honest fallback if Gemini is unreachable or unconfigured
     return {
-      reply: `Hello ${studentName}! I am your **Autonomous Academic AI Copilot**. I have live access to your attendance records (${overallAtt}%), your current SGPA (${sgpa}), and your enrolled classrooms.
-      
-Here is what you can ask me:
-1. *"Can I miss tomorrow's class without dropping below 75%?"*
-2. *"Create a 7-day revision plan for CIE 2"*
-3. *"What marks do I need in SEE to achieve a 9.0 SGPA?"*
-4. *"Send my current marks and attendance summary to my Gmail"*
-5. *"Explain Module 2 PDF in Database Management Systems"*`,
-      category: 'GENERAL_ASSISTANCE'
+      reply: `I couldn't reach the live Gemini API right now (${aiRes.error || 'network issue'}). Please check that \`GEMINI_API_KEY\` is configured in \`.env\` and try again.`,
+      interactionId: null,
+      modelUsed: aiRes.modelUsed || 'LOCAL_FALLBACK',
+      isLiveGemini: false,
+      category: 'GEMINI_UNAVAILABLE'
     };
   }
 

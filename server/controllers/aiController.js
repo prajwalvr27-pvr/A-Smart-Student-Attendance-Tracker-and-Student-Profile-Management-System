@@ -5,11 +5,28 @@ import { emailService } from '../services/emailService.js';
 
 const prisma = new PrismaClient();
 
-// @desc    Chat with floating academic AI Copilot (Role- & Intent-Adaptive)
+// @desc    Get live Gemini AI Engine status
+// @route   GET /api/ai/status
+// @access  Public
+export const getAiStatus = asyncHandler(async (req, res) => {
+  const configured = aiService.isConfigured();
+  res.status(200).json({
+    success: true,
+    data: {
+      configured,
+      sdk: '@google/genai',
+      api: 'interactions',
+      primaryModel: aiService.models[0],
+      fallbackModel: aiService.models[1]
+    }
+  });
+});
+
+// @desc    Chat with floating academic AI Copilot (Real Gemini Helium + multi-turn)
 // @route   POST /api/ai/chat
 // @access  Public / Private
 export const chatWithAi = asyncHandler(async (req, res) => {
-  const { message, context = {} } = req.body;
+  const { message, context = {}, previousInteractionId = null } = req.body;
   const user = req.user || {
     id: req.body.userId || null,
     name: req.body.userName || 'Guest User',
@@ -21,7 +38,8 @@ export const chatWithAi = asyncHandler(async (req, res) => {
   const response = await aiService.chatWithBot({
     user,
     message,
-    context
+    context,
+    previousInteractionId
   });
 
   res.status(200).json({
