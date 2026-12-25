@@ -5,7 +5,7 @@ import { BookOpen, Copy, Check, Users, Clock, ArrowRight, Sparkles, FileText } f
 export const ClassroomCard = ({ classroom }) => {
   const [copied, setCopied] = useState(false);
 
-  // Assign distinct neon accent colors per 5th Sem CSE subject
+  // Assign distinct neon accent colors per 5th Sem ISE subject
   const colorSchemes = {
     'BCS501': { border: 'border-[#00F0FF]/40', glow: 'shadow-neon-cyan', text: 'text-[#00F0FF]', bg: 'bg-[#00F0FF]/10', tag: 'bg-[#00F0FF]/15 text-[#00F0FF]' },
     'BCS502': { border: 'border-[#B026FF]/40', glow: 'shadow-neon-purple', text: 'text-[#B026FF]', bg: 'bg-[#B026FF]/10', tag: 'bg-[#B026FF]/15 text-[#B026FF]' },

@@ -236,7 +236,7 @@ export const MasterReportModal = ({ isOpen, onClose, specificStudent = null }) =
             <div>
               <div className="h-10 mb-2 border-b border-dashed border-slate-700 print:border-gray-400" />
               <div className="font-semibold text-slate-300 print:text-gray-800">Faculty Mentor / Advisor</div>
-              <div>Dept. of Computer Science</div>
+              <div>Dept. of Information Science</div>
             </div>
             <div>
               <div className="h-10 mb-2 border-b border-dashed border-slate-700 print:border-gray-400" />

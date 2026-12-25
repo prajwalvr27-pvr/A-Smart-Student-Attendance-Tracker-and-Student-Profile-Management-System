@@ -72,10 +72,19 @@ export const protect = async (req, res, next) => {
   });
 };
 
-// Role-based authorization guard
+// Role-based authorization guard (ADMIN has unconditional superuser access)
 export const authorize = (...roles) => {
   return (req, res, next) => {
-    if (!req.user || !roles.includes(req.user.role)) {
+    if (!req.user) {
+      return res.status(401).json({
+        success: false,
+        message: 'Access denied: Authentication required'
+      });
+    }
+    if (req.user.role === 'ADMIN') {
+      return next();
+    }
+    if (!roles.includes(req.user.role)) {
       return res.status(403).json({
         success: false,
         message: `Forbidden: Role [${req.user?.role || 'ANONYMOUS'}] is not permitted to access this resource`

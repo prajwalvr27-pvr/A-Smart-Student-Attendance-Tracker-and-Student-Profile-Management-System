@@ -299,15 +299,108 @@ export const addComment = asyncHandler(async (req, res) => {
   });
 });
 
+// @desc    Update classroom material / note / assignment
+// @route   PUT /api/classrooms/materials/:materialId
+// @access  Private (Admin, Teacher)
+export const updateMaterial = asyncHandler(async (req, res) => {
+  const { materialId } = req.params;
+  const { title, description, moduleNumber, type, dueDate } = req.body;
+
+  const existing = await prisma.classroomMaterial.findUnique({ where: { id: materialId } });
+  if (!existing) {
+    res.status(404);
+    throw new Error('Classroom material not found');
+  }
+
+  const updated = await prisma.classroomMaterial.update({
+    where: { id: materialId },
+    data: {
+      title: title !== undefined ? String(title).trim() : undefined,
+      description: description !== undefined ? String(description) : undefined,
+      moduleNumber: moduleNumber !== undefined ? Number(moduleNumber) : undefined,
+      type: type !== undefined ? String(type) : undefined,
+      dueDate: dueDate === '' || dueDate === null ? null : (dueDate ? new Date(dueDate) : undefined)
+    },
+    include: {
+      uploadedBy: { select: { id: true, name: true, role: true } },
+      comments: {
+        include: { author: { select: { id: true, name: true, role: true } } },
+        orderBy: { createdAt: 'asc' }
+      }
+    }
+  });
+
+  res.status(200).json({
+    success: true,
+    message: 'Material updated successfully!',
+    data: updated
+  });
+});
+
+// @desc    Delete classroom material / note / assignment
+// @route   DELETE /api/classrooms/materials/:materialId
+// @access  Private (Admin, Teacher)
+export const deleteMaterial = asyncHandler(async (req, res) => {
+  const { materialId } = req.params;
+  const existing = await prisma.classroomMaterial.findUnique({ where: { id: materialId } });
+  if (!existing) {
+    res.status(404);
+    throw new Error('Classroom material not found');
+  }
+
+  await prisma.classroomMaterial.delete({ where: { id: materialId } });
+  res.status(200).json({
+    success: true,
+    message: `Deleted material "${existing.title}".`
+  });
+});
+
+// @desc    Delete comment on a material / stream post
+// @route   DELETE /api/classrooms/comments/:commentId
+// @access  Private (Admin, Teacher)
+export const deleteComment = asyncHandler(async (req, res) => {
+  const { commentId } = req.params;
+  const existing = await prisma.classroomComment.findUnique({ where: { id: commentId } });
+  if (!existing) {
+    res.status(404);
+    throw new Error('Comment not found');
+  }
+
+  await prisma.classroomComment.delete({ where: { id: commentId } });
+  res.status(200).json({
+    success: true,
+    message: 'Comment deleted successfully.'
+  });
+});
+
 // @desc    Create new subject classroom
 // @route   POST /api/classrooms
 // @access  Private (Admin, Teacher)
 export const createClassroom = asyncHandler(async (req, res) => {
-  const { code, name, credits, semester, department } = req.body;
+  const { code, name, credits, semester, department, teacherId, faculty } = req.body;
 
   if (!code || !name) {
     res.status(400);
     throw new Error('Course code and Course name are required');
+  }
+
+  let resolvedTeacherId = req.user.id;
+  if (teacherId || faculty) {
+    const key = String(teacherId || faculty).trim();
+    const matchedTeacher = await prisma.user.findFirst({
+      where: {
+        role: { in: ['TEACHER', 'ADMIN'] },
+        OR: [
+          { id: key },
+          { identifier: key.toUpperCase() },
+          { email: key.toLowerCase() },
+          { name: { equals: key } }
+        ]
+      }
+    });
+    if (matchedTeacher) {
+      resolvedTeacherId = matchedTeacher.id;
+    }
   }
 
   const classCode = generateClassCode(code);
@@ -318,9 +411,12 @@ export const createClassroom = asyncHandler(async (req, res) => {
       name: name.trim(),
       credits: Number(credits) || 4,
       semester: Number(semester) || 5,
-      department: department || 'CSE',
+      department: department || 'ISE',
       classCode,
-      teacherId: req.user.id
+      teacherId: resolvedTeacherId
+    },
+    include: {
+      teacher: { select: { id: true, name: true, email: true, department: true } }
     }
   });
 
@@ -328,6 +424,63 @@ export const createClassroom = asyncHandler(async (req, res) => {
     success: true,
     message: 'Classroom created successfully!',
     data: classroom
+  });
+});
+
+// @desc    Update subject classroom details & assigned instructor
+// @route   PUT /api/classrooms/:id
+// @access  Private (Admin, Teacher)
+export const updateClassroom = asyncHandler(async (req, res) => {
+  const key = String(req.params.id || '').trim();
+  const existing = await prisma.subjectClassroom.findFirst({
+    where: { OR: [{ id: key }, { code: key.toUpperCase() }] }
+  });
+
+  if (!existing) {
+    res.status(404);
+    throw new Error('Classroom not found');
+  }
+
+  const { code, name, credits, semester, department, teacherId, faculty } = req.body;
+  let resolvedTeacherId = undefined;
+
+  if (teacherId || faculty) {
+    const tKey = String(teacherId || faculty).trim();
+    const matchedTeacher = await prisma.user.findFirst({
+      where: {
+        role: { in: ['TEACHER', 'ADMIN'] },
+        OR: [
+          { id: tKey },
+          { identifier: tKey.toUpperCase() },
+          { email: tKey.toLowerCase() },
+          { name: { equals: tKey } }
+        ]
+      }
+    });
+    if (matchedTeacher) {
+      resolvedTeacherId = matchedTeacher.id;
+    }
+  }
+
+  const updated = await prisma.subjectClassroom.update({
+    where: { id: existing.id },
+    data: {
+      code: code !== undefined ? String(code).trim().toUpperCase() : undefined,
+      name: name !== undefined ? String(name).trim() : undefined,
+      credits: credits !== undefined ? Number(credits) : undefined,
+      semester: semester !== undefined ? Number(semester) : undefined,
+      department: department !== undefined ? String(department).trim() : undefined,
+      teacherId: resolvedTeacherId
+    },
+    include: {
+      teacher: { select: { id: true, name: true, email: true, department: true } }
+    }
+  });
+
+  res.status(200).json({
+    success: true,
+    message: `Updated course ${updated.code} (${updated.name}).`,
+    data: updated
   });
 });
 

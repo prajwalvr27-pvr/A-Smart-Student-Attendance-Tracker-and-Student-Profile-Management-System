@@ -146,12 +146,12 @@ export class AIService {
     const isLowAssignment = assignment < 10;
     const isAttendanceShortage = attTotal > 0 && attPct < 75;
 
-    const systemPrompt = `You are an expert Academic Counselor and VTU Engineering Professor for the 5th Semester Computer Science & Engineering (CSE) Department. 
+    const systemPrompt = `You are an expert Academic Counselor and VTU Engineering Professor for the 5th Semester Information Science & Engineering (ISE) Department. 
 Generate a comprehensive, formal, yet encouraging Academic Diagnostic Warning and Personalized Improvement Study Plan for a student facing marks or attendance challenges. Format output with clean, structured bullet points.`;
 
     const userPrompt = `
 Generate a formal academic recovery plan for:
-Student: ${studentName} (USN: ${usn}, 5th Sem CSE)
+Student: ${studentName} (USN: ${usn}, 5th Sem ISE)
 Course: ${subCode} - ${subName}
 
 Current Academic Standing:
@@ -180,7 +180,7 @@ Requirements in your response:
     if (!planText) {
       planText = `
 ### 🚨 Formal Academic Advisory & Recovery Plan: ${subCode} (${subName})
-**Issued to:** ${studentName} (${usn}) | Dept. of CSE (5th Semester)
+**Issued to:** ${studentName} (${usn}) | Dept. of ISE (5th Semester)
 
 #### 1. Performance Diagnostic
 • **Attendance Standing:** ${attPct}% (${attAttended}/${attTotal} sessions). ${isAttendanceShortage ? 'CRITICAL SHORTAGE: Below mandatory 75% VTU cutoff.' : 'Standing is currently above cutoff.'}
@@ -272,7 +272,7 @@ ${isLowAssignment ? '• Assignment Alert: Incomplete or low assignment marks. D
       base64Pdf = resolvedBuffer.toString('base64');
     }
 
-    const systemInstruction = `You are a Principal Academic AI Assistant and VTU Engineering Professor specializing in 5th Semester Computer Science & Engineering curriculum.
+    const systemInstruction = `You are a Principal Academic AI Assistant and VTU Engineering Professor specializing in 5th Semester Information Science & Engineering curriculum.
 Analyze the provided course PDF note thoroughly and deliver a structured, comprehensive educational explanation.
 Always provide high-value, precise academic output.`;
 
@@ -335,7 +335,7 @@ Provide 5 examination-style practice questions (mix of conceptual, analytical, a
       } else {
         explanationText = `
 ### 1. OVERALL EXECUTIVE SUMMARY
-This document covers comprehensive engineering foundations for **${topicName}** in the 5th Semester CSE curriculum. It provides in-depth coverage of theoretical models, design patterns, lifecycle workflows, and architectural best practices required for both university examinations and industry applications.
+This document covers comprehensive engineering foundations for **${topicName}** in the 5th Semester ISE curriculum. It provides in-depth coverage of theoretical models, design patterns, lifecycle workflows, and architectural best practices required for both university examinations and industry applications.
 
 ### 2. TOPIC-BY-TOPIC & CONCEPT BREAKDOWN
 • **Unit Architecture & Core Principles:** Introduction to system modules, functional dependencies, and interface contracts.
@@ -407,7 +407,7 @@ This document covers comprehensive engineering foundations for **${topicName}** 
 
         return {
           reply: `⚡ **AI Academic Auto-Mailer Executed Successfully!**
-• **Cohort Scanned:** ${notifyResult.totalScanned} student(s) across 5th Sem CSE.
+• **Cohort Scanned:** ${notifyResult.totalScanned} student(s) across 5th Sem ISE.
 • **Alerted Students:** ${notifyResult.alertedCount} student(s) identified with low CIE/Assignment marks (<50%) or attendance <75%.
 • **Gmail & In-App Status:** Dispatched personalized AI improvement roadmaps and marks scorecards to their registered **Gmail** accounts and In-App notification drawers.
 • **Faculty Report:** Consolidated audit sent to your faculty portal and email.`,
@@ -495,7 +495,7 @@ ${studentListText}
           where: {
             OR: [
               { id: user.id || '' },
-              { identifier: (user.identifier || '4SU24CS001').toUpperCase() },
+              { identifier: (user.identifier || '4SU24IS001').toUpperCase() },
               { email: (user.email || user.identifier || '').toLowerCase() }
             ]
           },
@@ -510,7 +510,7 @@ ${studentListText}
           const attendedAtt = studentRecord.attendanceRecords.filter(r => r.status === 'PRESENT').length;
           const attPct = totalAtt > 0 ? Number(((attendedAtt / totalAtt) * 100).toFixed(1)) : 0;
 
-          const emailSubject = `📊 [Official Scorecard] 5th Sem CSE Marks & Attendance Dossier for ${studentRecord.name}`;
+          const emailSubject = `📊 [Official Scorecard] 5th Sem ISE Marks & Attendance Dossier for ${studentRecord.name}`;
           const emailHtml = `
             <div style="font-family: Arial, sans-serif; background: #050814; color: #FFFFFF; padding: 24px; border-radius: 16px; border: 2px solid #00F0FF;">
               <h2 style="color: #00F0FF; margin-top: 0;">Smart Student Tracker • Official Academic Dossier</h2>
@@ -520,7 +520,7 @@ ${studentListText}
               <div style="background: #0B1026; padding: 16px; border-radius: 12px; border: 1px solid #1A234A; margin: 16px 0;">
                 <p style="margin: 4px 0;">📊 <strong>Cumulative Attendance:</strong> ${attendedAtt}/${totalAtt} sessions (${attPct}%)</p>
                 <p style="margin: 4px 0;">🎯 <strong>Current SGPA:</strong> ${sgpa}</p>
-                <p style="margin: 4px 0;">🏫 <strong>Department:</strong> 5th Sem Computer Science & Engineering (CSE)</p>
+                <p style="margin: 4px 0;">🏫 <strong>Department:</strong> 5th Sem Information Science & Engineering (ISE)</p>
               </div>
 
               <h3 style="color: #00FF9D; margin-top: 20px;">Continuous Internal Evaluation (CIE) Marks</h3>
@@ -564,7 +564,7 @@ ${studentListText}
           });
 
           return {
-            reply: `📧 **Scorecard Dispatched!** I have sent your complete 5th Semester CSE Marks Dossier & Attendance Telemetry directly to your **Gmail** (**${studentRecord.email}**)${studentRecord.phone ? ` and mobile SMS (**${studentRecord.phone}**)` : ''}.`,
+            reply: `📧 **Scorecard Dispatched!** I have sent your complete 5th Semester ISE Marks Dossier & Attendance Telemetry directly to your **Gmail** (**${studentRecord.email}**)${studentRecord.phone ? ` and mobile SMS (**${studentRecord.phone}**)` : ''}.`,
             category: 'SCORECARD_DISPATCHED'
           };
         }
@@ -645,7 +645,7 @@ Simply navigate to the **Smart Classroom & Notes Hub** (` + `/classroom` + `), o
     // C. GENERAL GEMINI ACADEMIC COPILOT RESPONSE
     // ==============================================================
     const systemPrompt = `You are the Smart Academic AI Copilot for "Smart Student Tracker with Intelligent Attendance Management And Comprehensive Academic Profile System" at an autonomous engineering college affiliated with VTU.
-The student/user is in the 5th Semester, Computer Science & Engineering (CSE) Department.
+The student/user is in the 5th Semester, Information Science & Engineering (ISE) Department.
 Subjects include:
 - BCS501: Software Engineering & Project Management (4 Credits)
 - BCS502: Computer Networks (4 Credits)
@@ -656,7 +656,7 @@ Subjects include:
 - BRMK557: Research Methodology and IPR (3 Credits)
 - BCS508: Environmental Studies and E-waste Management (1 Credit)
 
-User Name: ${studentName} (${user?.identifier || '4SU24CS001'})
+User Name: ${studentName} (${user?.identifier || '4SU24IS001'})
 User Role: ${role}
 Current Attendance: ${overallAtt}%
 Current SGPA: ${sgpa}

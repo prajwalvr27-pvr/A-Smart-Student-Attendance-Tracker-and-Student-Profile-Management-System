@@ -745,7 +745,7 @@ export const LandingPage = () => {
             </div>
             <div>
               <div className="text-3xl sm:text-4xl font-black font-mono text-[#00FF9D]">{subjects.length}</div>
-              <div className="text-xs text-slate-400 mt-1 font-semibold">Sem 5 CSE Courses</div>
+              <div className="text-xs text-slate-400 mt-1 font-semibold">Sem 5 ISE Courses</div>
             </div>
             <div>
               <div className="text-3xl sm:text-4xl font-black font-mono text-[#B026FF]">{teachers.length}</div>

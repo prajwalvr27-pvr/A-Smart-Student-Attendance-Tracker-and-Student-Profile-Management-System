@@ -9,7 +9,10 @@ import {
   deleteStudent,
   getAllTeachers,
   createTeacher,
+  updateTeacher,
   deleteTeacher,
+  updateUserByAdmin,
+  resetUserPassword,
   updateProfile,
   sendTestGmail
 } from '../controllers/authController.js';
@@ -26,7 +29,10 @@ router.put('/students/:identifier', protect, authorize('ADMIN', 'TEACHER'), upda
 router.delete('/students/:identifier', protect, authorize('ADMIN'), deleteStudent);
 router.get('/teachers', protect, authorize('ADMIN', 'TEACHER'), getAllTeachers);
 router.post('/teachers', protect, authorize('ADMIN'), createTeacher);
+router.put('/teachers/:id', protect, authorize('ADMIN'), updateTeacher);
 router.delete('/teachers/:id', protect, authorize('ADMIN'), deleteTeacher);
+router.put('/users/:id', protect, authorize('ADMIN'), updateUserByAdmin);
+router.put('/users/:id/password', protect, authorize('ADMIN'), resetUserPassword);
 router.put('/profile', protect, updateProfile);
 router.post('/test-gmail', protect, sendTestGmail);
 

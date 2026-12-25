@@ -5,7 +5,7 @@ import { INITIAL_STUDENTS, SUBJECT_LIST, verifyUsnGmailMatch } from '../src/data
 const prisma = new PrismaClient();
 
 async function main() {
-  console.log('🌱 Seeding clean SDMIT identity roster & 5th Sem CSE classrooms (zero predefined marks/attendance)...');
+  console.log('🌱 Seeding clean SDMIT identity roster & 5th Sem ISE classrooms (zero predefined marks/attendance)...');
 
   // Verify USN <-> Gmail integrity rule before seeding
   for (const st of INITIAL_STUDENTS) {
@@ -23,20 +23,20 @@ async function main() {
   await prisma.subjectClassroom.deleteMany({});
   await prisma.user.deleteMany({});
 
-  const adminPassHash = await bcrypt.hash('admin2026', 10);
+  const adminPassHash = await bcrypt.hash('Admin@123', 10);
   const facultyPassHash = await bcrypt.hash('faculty2026', 10);
   // All students' Gmail login password is strictly 'sdmit.in'
   const studentPassHash = await bcrypt.hash('sdmit.in', 10);
 
-  // 1. Admin & 4 CSE Faculty Users
+  // 1. Admin & 4 ISE Faculty Users
   await prisma.user.create({
     data: {
-      name: 'System Administrator',
+      name: 'Admin@123',
       email: 'admin@college.edu',
-      identifier: 'ADM-01',
+      identifier: 'Admin@123',
       passwordHash: adminPassHash,
       role: 'ADMIN',
-      department: 'CSE',
+      department: 'ISE',
       phone: '',
       gmailAlertsEnabled: true
     }
@@ -46,10 +46,10 @@ async function main() {
     data: {
       name: 'Faculty Member 01',
       email: 'faculty01@sdmit.in',
-      identifier: 'FAC-CSE-101',
+      identifier: 'FAC-ISE-101',
       passwordHash: facultyPassHash,
       role: 'TEACHER',
-      department: 'CSE',
+      department: 'ISE',
       phone: '',
       gmailAlertsEnabled: true
     }
@@ -59,10 +59,10 @@ async function main() {
     data: {
       name: 'Faculty Member 02',
       email: 'faculty02@sdmit.in',
-      identifier: 'FAC-CSE-102',
+      identifier: 'FAC-ISE-102',
       passwordHash: facultyPassHash,
       role: 'TEACHER',
-      department: 'CSE',
+      department: 'ISE',
       phone: '',
       gmailAlertsEnabled: true
     }
@@ -72,10 +72,10 @@ async function main() {
     data: {
       name: 'Faculty Member 03',
       email: 'faculty03@sdmit.in',
-      identifier: 'FAC-CSE-103',
+      identifier: 'FAC-ISE-103',
       passwordHash: facultyPassHash,
       role: 'TEACHER',
-      department: 'CSE',
+      department: 'ISE',
       phone: '',
       gmailAlertsEnabled: true
     }
@@ -85,10 +85,10 @@ async function main() {
     data: {
       name: 'Faculty Member 04',
       email: 'faculty04@sdmit.in',
-      identifier: 'FAC-CSE-104',
+      identifier: 'FAC-ISE-104',
       passwordHash: facultyPassHash,
       role: 'TEACHER',
-      department: 'CSE',
+      department: 'ISE',
       phone: '',
       gmailAlertsEnabled: true
     }
@@ -101,7 +101,7 @@ async function main() {
     'faculty04@sdmit.in': teacherFour.id
   };
 
-  // 2. All 52 Verified Students (4SU24CS001..053, skipping 004; clean empty attendance & marks)
+  // 2. All 52 Verified Students (4SU24IS001..053, skipping 004; clean empty attendance & marks)
   for (const st of INITIAL_STUDENTS) {
     await prisma.user.create({
       data: {
@@ -110,7 +110,7 @@ async function main() {
         identifier: st.usn.toUpperCase(),
         passwordHash: studentPassHash,
         role: 'STUDENT',
-        department: 'CSE',
+        department: 'ISE',
         semester: 5,
         section: st.section,
         phone: null,
@@ -122,7 +122,7 @@ async function main() {
     });
   }
 
-  // 3. All 8 Empty VTU 5th Sem CSE Subject Classrooms (ready for real uploads, attendance, and marks)
+  // 3. All 8 Empty VTU 5th Sem ISE Subject Classrooms (ready for real uploads, attendance, and marks)
   const classJoinCodes = {
     BCS501: 'SE-501',
     BCS502: 'CN-502',
@@ -149,8 +149,8 @@ async function main() {
   }
 
   console.log('✅ Clean seeding completed!');
-  console.log(`   Students Seeded: ${INITIAL_STUDENTS.length} (4SU24CS001..053, password: sdmit.in)`);
-  console.log(`   Classrooms Seeded: ${SUBJECT_LIST.length} CSE Subjects (BCS501–BCS508)`);
+  console.log(`   Students Seeded: ${INITIAL_STUDENTS.length} (4SU24IS001..053, password: sdmit.in)`);
+  console.log(`   Classrooms Seeded: ${SUBJECT_LIST.length} ISE Subjects (BCS501–BCS508)`);
   console.log('   Predefined Attendance Records: 0');
   console.log('   Predefined Academic Mark Rows: 0');
   console.log('   Predefined Materials / Reminders: 0');

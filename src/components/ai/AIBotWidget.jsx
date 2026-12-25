@@ -29,7 +29,7 @@ export const AIBotWidget = () => {
     {
       id: 1,
       sender: 'bot',
-      text: `Hello ${userName}! I am your **Autonomous Academic AI Copilot** powered by Google Gemini 2.5. I have live access to 5th Sem CSE attendance records, syllabus notes, and CIE marks. Tap a quick-action chip below or ask me anything!`,
+      text: `Hello ${userName}! I am your **Autonomous Academic AI Copilot** powered by Google Gemini 2.5. I have live access to 5th Sem ISE attendance records, syllabus notes, and CIE marks. Tap a quick-action chip below or ask me anything!`,
       time: 'Just now'
     }
   ]);
@@ -49,7 +49,7 @@ export const AIBotWidget = () => {
         '⚡ AI Auto-Mail All Low CIE/Assignment & <75% Shortage Students',
         '📋 Who is weak in Artificial Intelligence (BCS515B)?',
         '📄 AI Explain Classroom PDF Notes',
-        '📊 Summarize 5th Sem CSE At-Risk Cohort'
+        '📊 Summarize 5th Sem ISE At-Risk Cohort'
       ]
     : [
         '📧 Email My Full Marks & Attendance Report to Gmail',
@@ -86,7 +86,7 @@ export const AIBotWidget = () => {
           studentName: currentStudent?.name,
           overallAttendance: currentStudent?.totalClasses > 0 ? currentStudent.overallAttendance : 0,
           sgpa: currentStudent?.sgpa ?? 0,
-          department: 'CSE',
+          department: 'ISE',
           semester: 5
         }
       });

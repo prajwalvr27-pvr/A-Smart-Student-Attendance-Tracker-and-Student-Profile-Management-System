@@ -14,7 +14,7 @@ model User {
   identifier         String               @unique // USN, Faculty ID, or Admin ID
   passwordHash       String
   role               String               @default("STUDENT") // ADMIN, TEACHER, STUDENT
-  department         String               @default("CSE")
+  department         String               @default("ISE")
   semester           Int                  @default(6)
   section            String               @default("A")
   phone              String?
@@ -40,7 +40,7 @@ model SubjectClassroom {
   name               String               // e.g. Full Stack Web Development
   credits            Int                  @default(4)
   semester           Int                  @default(6)
-  department         String               @default("CSE")
+  department         String               @default("ISE")
   classCode          String               @unique // Unique 6-char join code (e.g. ST-61W)
   teacherId          String
   createdAt          DateTime             @default(now())

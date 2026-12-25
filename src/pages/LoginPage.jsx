@@ -56,10 +56,10 @@ export const LoginPage = () => {
     admin: {
       title: 'Administrator Portal',
       subtitle: 'Institutional Governance & Academic Audit Oversight',
-      inputLabel: 'Admin Username / Email',
-      placeholder: 'admin@college.edu or ADM-01',
-      defaultId: 'admin@college.edu',
-      defaultPass: 'admin2026',
+      inputLabel: 'Admin Name / Username / Email',
+      placeholder: 'Admin@123 or admin@college.edu',
+      defaultId: 'Admin@123',
+      defaultPass: 'Admin@123',
       accentColor: '#00FF9D',
       borderColor: 'border-[#00FF9D]/50 focus:border-[#00FF9D]',
       glowClass: 'shadow-neon-emerald',
@@ -83,7 +83,7 @@ export const LoginPage = () => {
       title: 'Student Academic Portal',
       subtitle: 'Sign in with your @sdmit.in Gmail to load your Attendance, Marks & Activities',
       inputLabel: 'Student Gmail / USN',
-      placeholder: '24c01@sdmit.in or 4SU24CS001',
+      placeholder: '24c01@sdmit.in or 4SU24IS001',
       defaultId: '24c01@sdmit.in',
       defaultPass: 'sdmit.in',
       accentColor: '#00F0FF',
@@ -330,7 +330,7 @@ export const LoginPage = () => {
 
             {selectedRole === 'student' && (
               <div className="mb-4 px-3 py-2 rounded-xl bg-[#00F0FF]/10 border border-[#00F0FF]/30 text-[11px] text-[#00F0FF] font-mono">
-                Students: Enter your Gmail (<span className="font-bold">24c01@sdmit.in</span> – <span className="font-bold">24c53@sdmit.in</span>) or USN (<span className="font-bold">4SU24CS001</span> – <span className="font-bold">4SU24CS053</span>) and password <span className="font-bold underline">sdmit.in</span>
+                Students: Enter your Gmail (<span className="font-bold">24c01@sdmit.in</span> – <span className="font-bold">24c53@sdmit.in</span>) or USN (<span className="font-bold">4SU24IS001</span> – <span className="font-bold">4SU24IS053</span>) and password <span className="font-bold underline">sdmit.in</span>
               </div>
             )}
 

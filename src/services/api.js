@@ -4,10 +4,10 @@ const API_BASE_URL = import.meta.env.VITE_API_URL || '/api';
 // Helper to retrieve auth header
 const getAuthHeaders = () => {
   const token = localStorage.getItem('sst_token');
-  const demoRole = localStorage.getItem('sst_role') || 'student';
+  const effectiveRole = localStorage.getItem('sst_auth_role') || localStorage.getItem('sst_role') || 'student';
   const activeEmail = localStorage.getItem('sst_active_student_email');
   const activeUsn = localStorage.getItem('sst_active_student_usn');
-  const activeTeacher = localStorage.getItem('sst_active_teacher_id') || 'FAC-CSE-101';
+  const activeTeacher = localStorage.getItem('sst_active_teacher_id') || 'FAC-ISE-101';
 
   const headers = {
     'Content-Type': 'application/json'
@@ -17,13 +17,13 @@ const getAuthHeaders = () => {
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  // Fallback identifier header matching active authenticated user
+  // Fallback identifier header matching authenticated user (Admin keeps Admin@123 even when inspecting views)
   const demoIdentifierMap = {
-    admin: 'ADM-01',
+    admin: 'Admin@123',
     teacher: activeTeacher,
-    student: activeEmail || activeUsn || '4SU24CS001'
+    student: activeEmail || activeUsn || '4SU24IS001'
   };
-  headers['x-demo-user-identifier'] = demoIdentifierMap[demoRole] || activeUsn || '4SU24CS001';
+  headers['x-demo-user-identifier'] = demoIdentifierMap[effectiveRole] || activeUsn || '4SU24IS001';
 
   return headers;
 };
@@ -57,14 +57,17 @@ export const api = {
   // Auth & Profile & Admin DB Governance
   login: (credentials) => request('/auth/login', { method: 'POST', body: JSON.stringify(credentials) }),
   getMe: () => request('/auth/me'),
-  getStudentDashboard: () => request('/auth/student-dashboard'),
+  getStudentDashboard: (studentId) => request(studentId ? `/auth/student-dashboard?usn=${encodeURIComponent(studentId)}` : '/auth/student-dashboard'),
   getAllStudents: () => request('/auth/students'),
   createStudent: (data) => request('/auth/students', { method: 'POST', body: JSON.stringify(data) }),
   updateStudent: (identifier, data) => request(`/auth/students/${encodeURIComponent(identifier)}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteStudent: (identifier) => request(`/auth/students/${encodeURIComponent(identifier)}`, { method: 'DELETE' }),
   getTeachers: () => request('/auth/teachers'),
   createTeacher: (data) => request('/auth/teachers', { method: 'POST', body: JSON.stringify(data) }),
+  updateTeacher: (id, data) => request(`/auth/teachers/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteTeacher: (id) => request(`/auth/teachers/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  updateUserByAdmin: (id, data) => request(`/auth/users/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(data) }),
+  resetUserPassword: (id, password) => request(`/auth/users/${encodeURIComponent(id)}/password`, { method: 'PUT', body: JSON.stringify({ password }) }),
   updateProfile: (data) => request('/auth/profile', { method: 'PUT', body: JSON.stringify(data) }),
   sendTestGmail: () => request('/auth/test-gmail', { method: 'POST' }),
 
@@ -72,6 +75,7 @@ export const api = {
   getClassrooms: () => request('/classrooms'),
   getClassroomById: (id) => request(`/classrooms/${encodeURIComponent(id)}`),
   createClassroom: (data) => request('/classrooms', { method: 'POST', body: JSON.stringify(data) }),
+  updateClassroom: (id, data) => request(`/classrooms/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteClassroom: (id) => request(`/classrooms/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   joinClassroom: (classCode) => request('/classrooms/join', { method: 'POST', body: JSON.stringify({ classCode }) }),
   createMaterial: async (classroomId, data) => {
@@ -89,25 +93,32 @@ export const api = {
     }
     return request(`/classrooms/${encodeURIComponent(classroomId)}/materials`, { method: 'POST', body: JSON.stringify(data) });
   },
+  updateMaterial: (materialId, data) => request(`/classrooms/materials/${encodeURIComponent(materialId)}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteMaterial: (materialId) => request(`/classrooms/materials/${encodeURIComponent(materialId)}`, { method: 'DELETE' }),
   addComment: (materialId, content) => request(`/classrooms/materials/${materialId}/comments`, { method: 'POST', body: JSON.stringify({ content }) }),
+  deleteComment: (commentId) => request(`/classrooms/comments/${encodeURIComponent(commentId)}`, { method: 'DELETE' }),
 
   // Reminders & Notifications
-  getReminders: () => request('/reminders'),
+  getReminders: (scope) => request(scope ? `/reminders?scope=${encodeURIComponent(scope)}` : '/reminders'),
   sendReminder: (data) => request('/reminders/send', { method: 'POST', body: JSON.stringify(data) }),
   triggerShortageAlerts: () => request('/reminders/trigger-shortage-alerts', { method: 'POST' }),
   scanSubjectShortages: () => request('/reminders/scan-subject-shortages', { method: 'POST' }),
   markReminderRead: (id) => request(`/reminders/${id}/read`, { method: 'PUT' }),
-  clearReminders: () => request('/reminders', { method: 'DELETE' }),
+  deleteReminder: (id) => request(`/reminders/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  clearReminders: (scope) => request(scope ? `/reminders?scope=${encodeURIComponent(scope)}` : '/reminders', { method: 'DELETE' }),
 
   // Attendance
   markAttendance: (data) => request('/attendance/mark', { method: 'POST', body: JSON.stringify(data) }),
   markSingleAttendance: (data) => request('/attendance/mark-single', { method: 'POST', body: JSON.stringify(data) }),
+  updateAttendanceRecord: (id, data) => request(`/attendance/record/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteAttendanceRecord: (id) => request(`/attendance/record/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   getStudentAttendance: (studentId) => request(studentId ? `/attendance/student/${studentId}` : '/attendance/student'),
 
   // Marks & Grading
   updateMarks: (data) => request('/marks/update', { method: 'PUT', body: JSON.stringify(data) }),
   bulkUpdateMarks: (data) => request('/marks/bulk-update', { method: 'PUT', body: JSON.stringify(data) }),
   notifyIneligibleMarks: (data) => request('/marks/notify-ineligible', { method: 'POST', body: JSON.stringify(data) }),
+  deleteMarkRecord: (usn, subjectCode) => request(`/marks/${encodeURIComponent(usn)}/${encodeURIComponent(subjectCode)}`, { method: 'DELETE' }),
   getStudentMarks: (studentId) => request(studentId ? `/marks/student/${studentId}` : '/marks/student'),
 
   // Calculators

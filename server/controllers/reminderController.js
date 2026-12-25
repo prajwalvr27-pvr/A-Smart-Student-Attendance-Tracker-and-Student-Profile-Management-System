@@ -4,26 +4,32 @@ import { emailService } from '../services/emailService.js';
 
 const prisma = new PrismaClient();
 
-// @desc    Get user's notification list with dual-channel status badges
+// @desc    Get user's notification list (ADMIN can view all system reminders)
 // @route   GET /api/reminders
 // @access  Private
 export const getReminders = asyncHandler(async (req, res) => {
   const userId = req.user.id;
+  const isAdminAll = req.user.role === 'ADMIN' && req.query.scope !== 'mine';
 
   const reminders = await prisma.reminderNotification.findMany({
-    where: {
-      OR: [
-        { recipientId: userId },
-        { recipientId: null } // broadcast
-      ]
-    },
+    where: isAdminAll
+      ? {}
+      : {
+          OR: [
+            { recipientId: userId },
+            { recipientId: null } // broadcast
+          ]
+        },
     include: {
       classroom: {
         select: { code: true, name: true }
+      },
+      recipient: {
+        select: { id: true, name: true, email: true, identifier: true, role: true }
       }
     },
     orderBy: { createdAt: 'desc' },
-    take: 30
+    take: isAdminAll ? 100 : 30
   });
 
   const unreadCount = reminders.filter(r => !r.isRead).length;
@@ -41,7 +47,7 @@ export const getReminders = asyncHandler(async (req, res) => {
 // @route   POST /api/reminders/send
 // @access  Private (Teacher, Admin)
 export const sendReminder = asyncHandler(async (req, res) => {
-  const { classroomId, recipientId, title, message, category, sendToGmail } = req.body;
+  const { classroomId, recipientId, targetAudience, title, message, category, sendToGmail } = req.body;
 
   if (!title || !message) {
     res.status(400);
@@ -51,10 +57,25 @@ export const sendReminder = asyncHandler(async (req, res) => {
   let recipients = [];
 
   if (recipientId) {
-    const single = await prisma.user.findUnique({ where: { id: recipientId } });
+    const key = String(recipientId).trim();
+    const single = await prisma.user.findFirst({
+      where: {
+        OR: [{ id: key }, { identifier: key.toUpperCase() }, { email: key.toLowerCase() }]
+      }
+    });
     if (single) recipients.push(single);
+  } else if (targetAudience === 'TEACHERS') {
+    recipients = await prisma.user.findMany({
+      where: { role: 'TEACHER' }
+    });
+  } else if (targetAudience === 'EVERYONE') {
+    recipients = await prisma.user.findMany({
+      where: { role: { in: ['STUDENT', 'TEACHER'] } }
+    });
   } else if (classroomId) {
-    const classroom = await prisma.subjectClassroom.findUnique({ where: { id: classroomId } });
+    const classroom = await prisma.subjectClassroom.findFirst({
+      where: { OR: [{ id: classroomId }, { code: String(classroomId).toUpperCase() }] }
+    });
     if (classroom) {
       recipients = await prisma.user.findMany({
         where: {
@@ -65,9 +86,11 @@ export const sendReminder = asyncHandler(async (req, res) => {
       });
     }
   } else {
-    // Broadcast to all students in user's department
+    // Broadcast to all students (Admin broadcasts system-wide; Teacher to their department)
     recipients = await prisma.user.findMany({
-      where: { role: 'STUDENT', department: req.user.department }
+      where: req.user.role === 'ADMIN'
+        ? { role: 'STUDENT' }
+        : { role: 'STUDENT', department: req.user.department }
     });
   }
 
@@ -218,10 +241,31 @@ export const markAsRead = asyncHandler(async (req, res) => {
   res.status(200).json({ success: true, data: updated });
 });
 
-// @desc    Clear all notifications for user
+// @desc    Delete a single reminder notification (Admin / Teacher)
+// @route   DELETE /api/reminders/:id
+// @access  Private (Admin, Teacher)
+export const deleteReminder = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const existing = await prisma.reminderNotification.findUnique({ where: { id } });
+
+  if (!existing) {
+    res.status(404);
+    throw new Error('Reminder not found');
+  }
+
+  await prisma.reminderNotification.delete({ where: { id } });
+  res.status(200).json({ success: true, message: 'Reminder deleted successfully.' });
+});
+
+// @desc    Clear notifications (ADMIN clears all system reminders when ?scope=all)
 // @route   DELETE /api/reminders
 // @access  Private
 export const clearReminders = asyncHandler(async (req, res) => {
+  if (req.user.role === 'ADMIN' && req.query.scope === 'all') {
+    await prisma.reminderNotification.deleteMany({});
+    return res.status(200).json({ success: true, message: 'All system notifications cleared.' });
+  }
+
   await prisma.reminderNotification.deleteMany({
     where: { recipientId: req.user.id }
   });

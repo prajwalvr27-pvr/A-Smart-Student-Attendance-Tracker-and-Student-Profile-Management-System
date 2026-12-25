@@ -52,8 +52,8 @@ export const FrontendLayout = ({ children }) => {
   const unreadCount = notifications.filter(n => !n.read).length;
 
   const handleRoleChange = (newRole) => {
-    // Only admin has the authority to switch/inspect other roles
-    if (role === 'admin' || newRole === role) {
+    // Only admin has the authority to switch/inspect/modify other roles
+    if (authRole === 'admin' || newRole === authRole) {
       switchRole(newRole);
     }
   };
@@ -113,7 +113,7 @@ export const FrontendLayout = ({ children }) => {
     ]
   };
 
-  const navItems = navItemsByRole[role] || navItemsByRole.student;
+  const navItems = authRole === 'admin' ? navItemsByRole.admin : (navItemsByRole[role] || navItemsByRole.student);
 
   return (
     <div className="min-h-screen bg-[#050814] text-slate-100 flex flex-col antialiased selection:bg-[#00F0FF]/30 selection:text-[#00F0FF]">
@@ -214,7 +214,7 @@ export const FrontendLayout = ({ children }) => {
             <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#111836] border border-[#B026FF]/40 text-xs shadow-[0_0_15px_rgba(176,38,255,0.15)]">
               <GraduationCap className="w-4 h-4 text-[#B026FF]" />
               <span className="font-mono text-xs text-slate-300">
-                Faculty Portal: <span className="text-[#B026FF] font-bold">{currentTeacher?.id || 'FAC-CSE-101'}</span>
+                Faculty Portal: <span className="text-[#B026FF] font-bold">{currentTeacher?.id || 'FAC-ISE-101'}</span>
               </span>
             </div>
           ) : (
@@ -314,13 +314,13 @@ export const FrontendLayout = ({ children }) => {
           <div className="flex items-center gap-2.5 pl-2 border-l border-[#1A234A]">
             <UserAvatar
               src={role === 'student' ? currentStudent?.avatar : role === 'teacher' ? currentTeacher?.avatar : null}
-              name={role === 'student' ? currentStudent?.name : role === 'teacher' ? currentTeacher?.name : 'System Admin'}
+              name={role === 'student' ? currentStudent?.name : role === 'teacher' ? currentTeacher?.name : 'Admin@123'}
               role={role}
               size="sm"
             />
             <div className="hidden lg:block text-left">
               <div className="text-xs font-bold text-white leading-tight">
-                {role === 'student' ? currentStudent?.name : role === 'teacher' ? currentTeacher?.name : 'System Administrator'}
+                {role === 'student' ? currentStudent?.name : role === 'teacher' ? currentTeacher?.name : 'Admin@123'}
               </div>
               <div className="text-[10px] text-slate-400 font-mono">
                 {role === 'student' ? currentStudent?.usn : role === 'teacher' ? currentTeacher?.id : 'Full Institutional Oversight'}
@@ -400,6 +400,26 @@ export const FrontendLayout = ({ children }) => {
         {/* Content Area */}
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 pb-24 lg:pb-8">
           <div className="max-w-7xl mx-auto space-y-8">
+            {authRole === 'admin' && role !== 'admin' && (
+              <div className="px-4 py-3 rounded-2xl bg-[#00FF9D]/10 border border-[#00FF9D]/40 flex flex-wrap items-center justify-between gap-3 shadow-[0_0_20px_rgba(0,255,157,0.12)]">
+                <div className="flex items-center gap-2.5 text-xs">
+                  <Shield className="w-4 h-4 text-[#00FF9D] shrink-0" />
+                  <span className="font-bold text-[#00FF9D] uppercase tracking-wider font-mono">
+                    Admin Full Access Active
+                  </span>
+                  <span className="text-slate-200">
+                    You are modifying the <strong className="capitalize text-white">{role}</strong> section with full edit, update, delete &amp; action permissions.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleRoleChange('admin')}
+                  className="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-[#00FF9D] text-[#050814] hover:bg-[#31ffb0] transition-all"
+                >
+                  Back to Admin Governance
+                </button>
+              </div>
+            )}
             {children}
           </div>
         </main>
@@ -425,8 +445,8 @@ export const FrontendLayout = ({ children }) => {
           );
         })}
 
-        {/* Only Admin has the authority to switch/inspect roles */}
-        {role === 'admin' && (
+        {/* Only Admin has the authority to switch/inspect/modify all roles */}
+        {authRole === 'admin' && (
           <button
             onClick={() => {
               const nextRole = role === 'admin' ? 'teacher' : role === 'teacher' ? 'student' : 'admin';

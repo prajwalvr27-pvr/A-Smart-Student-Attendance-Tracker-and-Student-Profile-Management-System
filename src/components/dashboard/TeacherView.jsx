@@ -31,7 +31,8 @@ import {
   Table2,
   Upload,
   Lock,
-  Search
+  Search,
+  Trash2
 } from 'lucide-react';
 import { useApp, calculateGrade } from '../../context/AppContext';
 import { TeacherAtRiskDetectorCard } from '../ai/TeacherAtRiskDetectorCard';
@@ -45,15 +46,20 @@ export const TeacherView = () => {
     students,
     subjects,
     teachers,
+    authRole,
     currentTeacher,
+    activeTeacherId,
+    setActiveTeacherId,
     activeTeacherSubject,
     setActiveTeacherSubject,
     updateStudentProfile,
     addStudent,
+    deleteStudent,
     markAttendanceRoster,
     markSingleStudentAttendance,
     updateStudentMarks
   } = useApp();
+  const isAdmin = authRole === 'admin';
 
   // Navigation sub-tabs within Teacher view
   const [activeTab, setActiveTab] = useState('attendance'); // 'attendance' | 'marks' | 'profiles' | 'shortages'
@@ -256,7 +262,7 @@ export const TeacherView = () => {
     name: activeStudentData?.name || '',
     email: activeStudentData?.email || '',
     phone: activeStudentData?.phone || '',
-    department: activeStudentData?.department || 'CSE',
+    department: activeStudentData?.department || 'ISE',
     semester: activeStudentData?.semester || 5,
     section: activeStudentData?.section || 'A',
     skills: activeStudentData?.skills?.join(', ') || '',
@@ -332,8 +338,22 @@ export const TeacherView = () => {
               Faculty ID: <span className="text-[#00F0FF] font-semibold">{currentTeacher.id}</span>
             </span>
             <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-[#00FF9D]/15 text-[#00FF9D] border border-[#00FF9D]/30">
-              Active Subject: {selectedSubject} (All 8 CSE Subjects Unlocked)
+              Active Subject: {selectedSubject} (All {subjects.length} Subjects Unlocked)
             </span>
+            {isAdmin && teachers.length > 0 && (
+              <select
+                value={activeTeacherId}
+                onChange={(e) => setActiveTeacherId(e.target.value)}
+                className="px-2.5 py-1 rounded-lg bg-[#111836] border border-[#00FF9D]/40 text-[10px] font-mono font-bold text-[#00FF9D] focus:outline-none"
+                title="Admin: Select Faculty Context"
+              >
+                {teachers.map(t => (
+                  <option key={t.id} value={t.id}>
+                    Admin acting as: {t.name} ({t.id})
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
           <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight mt-1">
             Teacher Portal • Attendance, Google Sheets Marks &amp; Classroom
@@ -796,11 +816,11 @@ export const TeacherView = () => {
                   setIsCreatingNewStudent(true);
                   setSelectedStudentUSN('');
                   setProfileForm({
-                    usn: `4SU24CS0${Math.floor(54 + Math.random() * 40)}`,
+                    usn: `4SU24IS0${Math.floor(54 + Math.random() * 40)}`,
                     name: '',
                     email: '',
                     phone: '',
-                    department: 'CSE',
+                    department: 'ISE',
                     semester: 5,
                     section: 'A',
                     skills: '',
@@ -928,7 +948,6 @@ export const TeacherView = () => {
                     onChange={(e) => setProfileForm({ ...profileForm, department: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#00F0FF]"
                   >
-                    <option value="CSE">CSE</option>
                     <option value="ISE">ISE</option>
                     <option value="ECE">ECE</option>
                     <option value="AI&DS">AI&DS</option>
@@ -979,13 +998,29 @@ export const TeacherView = () => {
               </div>
 
               <div className="flex items-center justify-between pt-4 border-t border-[#1A234A]">
-                <button
-                  type="button"
-                  onClick={() => handleSelectStudentForEdit(activeStudentData)}
-                  className="px-4 py-2 rounded-xl text-slate-400 hover:text-white bg-[#111836] transition-colors"
-                >
-                  Reset Form
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectStudentForEdit(activeStudentData)}
+                    className="px-4 py-2 rounded-xl text-slate-400 hover:text-white bg-[#111836] transition-colors"
+                  >
+                    Reset Form
+                  </button>
+                  {isAdmin && !isCreatingNewStudent && selectedStudentUSN && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (window.confirm(`Permanently delete student ${profileForm.name || selectedStudentUSN} (${selectedStudentUSN})?`)) {
+                          deleteStudent(selectedStudentUSN);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-[#FF0055]/15 hover:bg-[#FF0055]/30 text-[#FF8A9E] border border-[#FF0055]/40 transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete Student</span>
+                    </button>
+                  )}
+                </div>
 
                 <button
                   type="submit"

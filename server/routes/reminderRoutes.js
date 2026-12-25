@@ -4,6 +4,7 @@ import {
   sendReminder,
   triggerShortageAlerts,
   markAsRead,
+  deleteReminder,
   clearReminders
 } from '../controllers/reminderController.js';
 import { scanSubjectShortages } from '../controllers/attendanceController.js';
@@ -16,6 +17,7 @@ router.post('/send', protect, authorize('ADMIN', 'TEACHER'), sendReminder);
 router.post('/trigger-shortage-alerts', protect, authorize('ADMIN', 'TEACHER'), triggerShortageAlerts);
 router.post('/scan-subject-shortages', protect, authorize('ADMIN', 'TEACHER'), scanSubjectShortages);
 router.put('/:id/read', protect, markAsRead);
+router.delete('/:id', protect, authorize('ADMIN', 'TEACHER'), deleteReminder);
 router.delete('/', protect, clearReminders);
 
 export default router;

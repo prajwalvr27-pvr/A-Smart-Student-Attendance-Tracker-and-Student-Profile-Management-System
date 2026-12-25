@@ -18,7 +18,8 @@ import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
 
 export const ClassroomPage = () => {
-  const { role, subjects } = useApp();
+  const { role, authRole, teachers } = useApp();
+  const canManage = role !== 'student' || authRole === 'admin';
   const [classrooms, setClassrooms] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -33,7 +34,8 @@ export const ClassroomPage = () => {
     name: '',
     credits: 4,
     semester: 5,
-    department: 'CSE'
+    department: 'ISE',
+    teacherId: ''
   });
 
   // Load live classrooms strictly from Express + SQLite API
@@ -88,7 +90,7 @@ export const ClassroomPage = () => {
         setClassrooms(prev => [res.data, ...prev]);
       }
       setIsCreateOpen(false);
-      setCreateForm({ code: '', name: '', credits: 4, semester: 5, department: 'CSE' });
+      setCreateForm({ code: '', name: '', credits: 4, semester: 5, department: 'ISE' });
     } catch (err) {
       setCreateError(err?.message || 'Unable to create classroom.');
     }
@@ -122,7 +124,7 @@ export const ClassroomPage = () => {
 
           {/* Action Buttons */}
           <div className="flex items-center gap-3">
-            {role === 'student' ? (
+            {!canManage ? (
               <button
                 onClick={() => setIsJoinOpen(true)}
                 className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-[#00F0FF] text-[#050814] shadow-neon-cyan hover:bg-[#3bf4ff] transition-all"
@@ -157,7 +159,7 @@ export const ClassroomPage = () => {
 
           <div className="text-xs text-slate-400 font-mono flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-[#00FF9D]" />
-            <span>Showing {filteredClassrooms.length} Active Courses (Semester 5 CSE)</span>
+            <span>Showing {filteredClassrooms.length} Active Courses (Semester 5 ISE)</span>
           </div>
         </div>
 
@@ -290,7 +292,6 @@ export const ClassroomPage = () => {
                     onChange={(e) => setCreateForm({ ...createForm, department: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#B026FF]"
                   >
-                    <option value="CSE">CSE</option>
                     <option value="ISE">ISE</option>
                     <option value="ECE">ECE</option>
                   </select>
@@ -307,6 +308,22 @@ export const ClassroomPage = () => {
                   />
                 </div>
               </div>
+
+              {teachers.length > 0 && (
+                <div>
+                  <label className="text-slate-400 block mb-1">Assign Faculty Instructor</label>
+                  <select
+                    value={createForm.teacherId}
+                    onChange={(e) => setCreateForm({ ...createForm, teacherId: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#B026FF]"
+                  >
+                    <option value="">-- Current User --</option>
+                    {teachers.map(t => (
+                      <option key={t.id} value={t.id}>{t.name} ({t.id})</option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
                 <div className="flex justify-end gap-2 pt-3 border-t border-[#1A234A]">
                 <button

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, useSearchParams, Link } from 'react-router-dom';
+import { useParams, useSearchParams, Link, useNavigate } from 'react-router-dom';
 import {
   BookOpen,
   MessageSquare,
@@ -25,7 +25,9 @@ import {
   Bot,
   X,
   RefreshCw,
-  Zap
+  Zap,
+  Edit2,
+  Trash2
 } from 'lucide-react';
 import { FrontendLayout } from '../components/layout/FrontendLayout';
 import { useApp } from '../context/AppContext';
@@ -33,8 +35,11 @@ import { api } from '../services/api';
 
 export const ClassroomDetailPage = () => {
   const { id } = useParams();
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { role, currentStudent, currentTeacher, subjects } = useApp();
+  const { role, authRole, currentStudent, currentTeacher, teachers, updateSubject, deleteSubject } = useApp();
+  const isAdmin = authRole === 'admin';
+  const canManage = role !== 'student' || isAdmin;
 
   const initialTab = searchParams.get('tab');
   const [activeTab, setActiveTab] = useState(
@@ -51,20 +56,113 @@ export const ClassroomDetailPage = () => {
 
   // Uploader Modal state (Teacher / Admin)
   const [isUploadOpen, setIsUploadOpen] = useState(
-    () => searchParams.get('upload') === 'true' && role !== 'student'
+    () => searchParams.get('upload') === 'true' && canManage
   );
   const [selectedFile, setSelectedFile] = useState(null);
   const [uploadError, setUploadError] = useState('');
+
+  // Admin / Faculty Edit Course & Material Modals
+  const [isEditCourseOpen, setIsEditCourseOpen] = useState(false);
+  const [editCourseForm, setEditCourseForm] = useState({ code: '', name: '', credits: 4, semester: 5, department: 'ISE', teacherId: '' });
+  const [editingMaterial, setEditingMaterial] = useState(null);
+  const [editMaterialForm, setEditMaterialForm] = useState({ title: '', description: '', moduleNumber: 1, type: 'NOTE', dueDate: '' });
+
+  const refreshClassroom = async () => {
+    const refreshed = await api.getClassroomById(id).catch(() => null);
+    if (refreshed?.data) setClassroom(refreshed.data);
+  };
+
+  const handleOpenEditCourse = () => {
+    setEditCourseForm({
+      code: classroom.code || '',
+      name: classroom.name || '',
+      credits: classroom.credits || 4,
+      semester: classroom.semester || 5,
+      department: classroom.department || 'ISE',
+      teacherId: classroom.teacher?.id || ''
+    });
+    setIsEditCourseOpen(true);
+  };
+
+  const handleSaveCourseEdit = async (e) => {
+    e.preventDefault();
+    try {
+      await updateSubject(classroom.id || classroom.code, {
+        ...editCourseForm,
+        credits: Number(editCourseForm.credits),
+        semester: Number(editCourseForm.semester)
+      });
+      await refreshClassroom();
+      setIsEditCourseOpen(false);
+    } catch (err) {
+      alert(err?.message || 'Failed to update course');
+    }
+  };
+
+  const handleDeleteCourse = async () => {
+    if (!window.confirm(`Permanently delete course ${classroom.code} (${classroom.name}) and all its materials?`)) return;
+    await deleteSubject(classroom.code);
+    navigate('/classroom');
+  };
+
+  const handleOpenEditMaterial = (mat) => {
+    setEditingMaterial(mat);
+    setEditMaterialForm({
+      title: mat.title || '',
+      description: mat.description || '',
+      moduleNumber: mat.moduleNumber || 1,
+      type: mat.type || 'NOTE',
+      dueDate: mat.dueDate ? new Date(mat.dueDate).toISOString().split('T')[0] : ''
+    });
+  };
+
+  const handleSaveMaterialEdit = async (e) => {
+    e.preventDefault();
+    if (!editingMaterial) return;
+    try {
+      await api.updateMaterial(editingMaterial.id, editMaterialForm);
+      await refreshClassroom();
+      setEditingMaterial(null);
+    } catch (err) {
+      alert(err?.message || 'Failed to update material');
+    }
+  };
+
+  const handleDeleteMaterial = async (mat) => {
+    if (!window.confirm(`Delete material "${mat.title}"?`)) return;
+    try {
+      await api.deleteMaterial(mat.id);
+      await refreshClassroom();
+    } catch (err) {
+      alert(err?.message || 'Failed to delete material');
+    }
+  };
+
+  const handleDeleteComment = async (postId, commentId) => {
+    if (!window.confirm('Delete this comment?')) return;
+    try {
+      await api.deleteComment(commentId);
+      setClassroom(prev => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          stream: prev.stream.map(p => (p.id === postId ? { ...p, comments: (p.comments || []).filter(c => c.id !== commentId) } : p))
+        };
+      });
+    } catch (err) {
+      alert(err?.message || 'Failed to delete comment');
+    }
+  };
 
   useEffect(() => {
     const tabParam = searchParams.get('tab');
     if (tabParam === 'classwork' || tabParam === 'assignments' || tabParam === 'people' || tabParam === 'stream') {
       setActiveTab(tabParam);
     }
-    if (searchParams.get('upload') === 'true' && role !== 'student') {
+    if (searchParams.get('upload') === 'true' && canManage) {
       setIsUploadOpen(true);
     }
-  }, [searchParams, role]);
+  }, [searchParams, canManage]);
   const [uploadForm, setUploadForm] = useState({
     title: '',
     description: '',
@@ -404,7 +502,7 @@ export const ClassroomDetailPage = () => {
               </div>
 
               {/* Action Buttons: Practice Quiz & Upload */}
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <button
                   onClick={handleOpenQuiz}
                   className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-[#B026FF] hover:bg-[#c347ff] text-white shadow-neon-purple transition-all"
@@ -413,7 +511,7 @@ export const ClassroomDetailPage = () => {
                   <span>✨ AI Practice Quiz</span>
                 </button>
 
-                {role !== 'student' && (
+                {canManage && (
                   <button
                     onClick={() => setIsUploadOpen(true)}
                     className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-[#00F0FF] text-[#050814] shadow-neon-cyan hover:bg-[#3bf4ff] transition-all"
@@ -421,6 +519,27 @@ export const ClassroomDetailPage = () => {
                     <Upload className="w-4 h-4" />
                     <span>Upload Notes / Assignment</span>
                   </button>
+                )}
+
+                {isAdmin && (
+                  <>
+                    <button
+                      onClick={handleOpenEditCourse}
+                      className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-bold bg-[#00FF9D]/15 text-[#00FF9D] border border-[#00FF9D]/40 hover:bg-[#00FF9D]/30 transition-all"
+                      title="Edit Course Details"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                      <span>Edit</span>
+                    </button>
+                    <button
+                      onClick={handleDeleteCourse}
+                      className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-bold bg-[#FF0055]/15 text-[#FF8A9E] border border-[#FF0055]/40 hover:bg-[#FF0055]/30 transition-all"
+                      title="Delete Course"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete</span>
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -477,7 +596,7 @@ export const ClassroomDetailPage = () => {
             }`}
           >
             <Users className="w-4 h-4" />
-            <span>{role === 'student' ? 'People (1 Enrolled)' : `People (${classroom.enrolledCount ?? classroom.enrolledStudents?.length ?? 0})`}</span>
+            <span>{!canManage ? 'People (1 Enrolled)' : `People (${classroom.enrolledCount ?? classroom.enrolledStudents?.length ?? 0})`}</span>
           </button>
         </div>
 
@@ -487,8 +606,8 @@ export const ClassroomDetailPage = () => {
         {activeTab === 'stream' && (
           <div className="space-y-6">
             
-            {/* Quick Stream Composer for Faculty */}
-            {role !== 'student' && (
+            {/* Quick Stream Composer for Faculty / Admin */}
+            {canManage && (
               <div className="p-4 rounded-2xl bg-[#0B1026] border border-[#1A234A] flex items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
                   <div className="w-9 h-9 rounded-full bg-[#B026FF]/20 text-[#B026FF] border border-[#B026FF]/30 flex items-center justify-center font-bold text-xs">
@@ -531,9 +650,29 @@ export const ClassroomDetailPage = () => {
                       </div>
                     </div>
 
-                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-[#111836] text-[#00F0FF] border border-[#1A234A]">
-                      {post.type || 'ANNOUNCEMENT'}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-[#111836] text-[#00F0FF] border border-[#1A234A]">
+                        {post.type || 'ANNOUNCEMENT'}
+                      </span>
+                      {canManage && (
+                        <>
+                          <button
+                            onClick={() => handleOpenEditMaterial(post)}
+                            className="p-1 rounded-lg bg-[#111836] text-slate-300 hover:text-[#00FF9D] border border-[#1A234A] transition-colors"
+                            title="Edit Post"
+                          >
+                            <Edit2 className="w-3 h-3" />
+                          </button>
+                          <button
+                            onClick={() => handleDeleteMaterial(post)}
+                            className="p-1 rounded-lg bg-[#111836] text-slate-300 hover:text-[#FF0055] border border-[#1A234A] transition-colors"
+                            title="Delete Post"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
 
                   <div>
@@ -585,7 +724,18 @@ export const ClassroomDetailPage = () => {
                         <div key={comm.id} className="p-2.5 rounded-xl bg-[#111836]/60 text-xs space-y-0.5">
                           <div className="flex items-center justify-between text-[10px]">
                             <span className="font-bold text-white">{comm.author?.name || 'Classmate'}</span>
-                            <span className="text-slate-500 font-mono">Just now</span>
+                            <div className="flex items-center gap-2">
+                              <span className="text-slate-500 font-mono">Just now</span>
+                              {canManage && (
+                                <button
+                                  onClick={() => handleDeleteComment(post.id, comm.id)}
+                                  className="text-slate-500 hover:text-[#FF0055] transition-colors"
+                                  title="Delete Comment"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
                           </div>
                           <p className="text-slate-300 text-[11px] leading-relaxed">{comm.content}</p>
                         </div>
@@ -738,6 +888,25 @@ export const ClassroomDetailPage = () => {
                               <Download className="w-3.5 h-3.5" />
                               <span>Download</span>
                             </a>
+
+                            {canManage && (
+                              <>
+                                <button
+                                  onClick={() => handleOpenEditMaterial(item)}
+                                  className="p-1.5 rounded-lg bg-[#050814] text-slate-300 border border-[#1A234A] hover:text-[#00FF9D] transition-colors"
+                                  title="Edit Material"
+                                >
+                                  <Edit2 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  onClick={() => handleDeleteMaterial(item)}
+                                  className="p-1.5 rounded-lg bg-[#050814] text-slate-300 border border-[#1A234A] hover:text-[#FF0055] transition-colors"
+                                  title="Delete Material"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
                           </div>
                         </div>
                       ))
@@ -791,8 +960,8 @@ export const ClassroomDetailPage = () => {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-3">
-                    {role === 'student' ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {!canManage ? (
                       <button
                         onClick={() => alert('Assignment repository submission portal: linked to Student GitHub & local zip!')}
                         className="px-5 py-2.5 rounded-xl text-xs font-bold bg-[#00FF9D] text-[#050814] shadow-neon-emerald hover:bg-[#3af3b2] transition-all"
@@ -800,12 +969,20 @@ export const ClassroomDetailPage = () => {
                         Submit Assignment
                       </button>
                     ) : (
-                      <button
-                        onClick={() => alert('Faculty Review Roster: 24/28 Submitted.')}
-                        className="px-5 py-2.5 rounded-xl text-xs font-bold bg-[#111836] text-[#00F0FF] border border-[#00F0FF]/30 hover:border-[#00F0FF] transition-all"
-                      >
-                        Grade Submissions (24/28)
-                      </button>
+                      <>
+                        <button
+                          onClick={() => handleOpenEditMaterial(assign)}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-[#00FF9D]/15 text-[#00FF9D] border border-[#00FF9D]/40 hover:bg-[#00FF9D]/30 transition-all"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" /> Edit
+                        </button>
+                        <button
+                          onClick={() => handleDeleteMaterial(assign)}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-[#FF0055]/15 text-[#FF8A9E] border border-[#FF0055]/40 hover:bg-[#FF0055]/30 transition-all"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> Delete
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
@@ -839,7 +1016,7 @@ export const ClassroomDetailPage = () => {
             <div className="p-6 rounded-2xl bg-[#0B1026] border border-[#1A234A] space-y-4">
               <div className="flex items-center justify-between border-b border-[#1A234A] pb-3">
                 <h4 className="text-sm font-bold text-white">
-                  {role === 'student'
+                  {!canManage
                     ? 'Your Course Enrollment Verification'
                     : `Classmates & Enrolled Cohort (${classroom.enrolledCount || classroom.enrolledStudents?.length || 52})`}
                 </h4>
@@ -847,7 +1024,7 @@ export const ClassroomDetailPage = () => {
               </div>
 
               <div className="divide-y divide-[#1A234A]">
-                {(role === 'student'
+                {(!canManage
                   ? [{ id: currentStudent?.id || 'self', name: currentStudent?.name, identifier: currentStudent?.usn, email: currentStudent?.email }]
                   : (classroom.enrolledStudents || [])
                 ).map(st => (
@@ -1252,7 +1429,7 @@ export const ClassroomDetailPage = () => {
                           : pdfAnalyzerModal.explanation}
                       </div>
                       <div className="p-3 rounded-xl bg-[#050814] border border-[#1A234A] text-[11px] text-slate-400 flex items-center justify-between">
-                        <span>Grounded in official 5th Sem CSE course material</span>
+                        <span>Grounded in official 5th Sem ISE course material</span>
                         <span className="font-mono text-[#00FF9D]">✓ Verified Multimodal Output</span>
                       </div>
                     </div>
@@ -1358,6 +1535,108 @@ export const ClassroomDetailPage = () => {
               </button>
             </div>
 
+          </div>
+        </div>
+      )}
+
+      {/* Admin Edit Course Modal */}
+      {isAdmin && isEditCourseOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+          <div className="w-full max-w-md bg-[#0B1026] border border-[#00FF9D]/40 rounded-2xl p-6 space-y-4 shadow-2xl text-xs">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-white">Edit Course: {classroom.code}</h3>
+              <button type="button" onClick={() => setIsEditCourseOpen(false)} className="text-slate-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveCourseEdit} className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-slate-400 block mb-1">Course Code</label>
+                  <input type="text" required value={editCourseForm.code} onChange={(e) => setEditCourseForm({ ...editCourseForm, code: e.target.value.toUpperCase() })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">Credits</label>
+                  <input type="number" min="1" max="6" value={editCourseForm.credits} onChange={(e) => setEditCourseForm({ ...editCourseForm, credits: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+                </div>
+              </div>
+              <div>
+                <label className="text-slate-400 block mb-1">Course Name</label>
+                <input type="text" required value={editCourseForm.name} onChange={(e) => setEditCourseForm({ ...editCourseForm, name: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-slate-400 block mb-1">Department</label>
+                  <input type="text" value={editCourseForm.department} onChange={(e) => setEditCourseForm({ ...editCourseForm, department: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">Semester</label>
+                  <input type="number" min="1" max="8" value={editCourseForm.semester} onChange={(e) => setEditCourseForm({ ...editCourseForm, semester: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+                </div>
+              </div>
+              {teachers.length > 0 && (
+                <div>
+                  <label className="text-slate-400 block mb-1">Assigned Faculty</label>
+                  <select value={editCourseForm.teacherId} onChange={(e) => setEditCourseForm({ ...editCourseForm, teacherId: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white">
+                    <option value="">-- Unchanged --</option>
+                    {teachers.map(t => (
+                      <option key={t.id} value={t.dbId || t.id}>{t.name} ({t.id})</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#1A234A]">
+                <button type="button" onClick={() => setIsEditCourseOpen(false)} className="px-4 py-2 rounded-xl bg-[#111836] text-slate-300">Cancel</button>
+                <button type="submit" className="px-5 py-2 rounded-xl font-bold bg-[#00FF9D] text-[#050814]">Save Course</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Material / Post / Assignment Modal */}
+      {canManage && editingMaterial && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+          <div className="w-full max-w-md bg-[#0B1026] border border-[#00F0FF]/40 rounded-2xl p-6 space-y-4 shadow-2xl text-xs">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-white">Edit Material / Post</h3>
+              <button type="button" onClick={() => setEditingMaterial(null)} className="text-slate-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveMaterialEdit} className="space-y-3">
+              <div>
+                <label className="text-slate-400 block mb-1">Title</label>
+                <input type="text" required value={editMaterialForm.title} onChange={(e) => setEditMaterialForm({ ...editMaterialForm, title: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-slate-400 block mb-1">Module (1-5)</label>
+                  <input type="number" min="1" max="5" value={editMaterialForm.moduleNumber} onChange={(e) => setEditMaterialForm({ ...editMaterialForm, moduleNumber: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">Type</label>
+                  <select value={editMaterialForm.type} onChange={(e) => setEditMaterialForm({ ...editMaterialForm, type: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white">
+                    <option value="NOTE">NOTE</option>
+                    <option value="ASSIGNMENT">ASSIGNMENT</option>
+                    <option value="ANNOUNCEMENT">ANNOUNCEMENT</option>
+                    <option value="QUESTION_BANK">QUESTION_BANK</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="text-slate-400 block mb-1">Description</label>
+                <textarea rows={3} value={editMaterialForm.description} onChange={(e) => setEditMaterialForm({ ...editMaterialForm, description: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+              </div>
+              <div>
+                <label className="text-slate-400 block mb-1">Due Date (optional)</label>
+                <input type="date" value={editMaterialForm.dueDate} onChange={(e) => setEditMaterialForm({ ...editMaterialForm, dueDate: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white font-mono" />
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#1A234A]">
+                <button type="button" onClick={() => setEditingMaterial(null)} className="px-4 py-2 rounded-xl bg-[#111836] text-slate-300">Cancel</button>
+                <button type="submit" className="px-5 py-2 rounded-xl font-bold bg-[#00F0FF] text-[#050814]">Save Updates</button>
+              </div>
+            </form>
           </div>
         </div>
       )}

@@ -746,3 +746,62 @@ export const markSingleStudentAttendance = asyncHandler(async (req, res) => {
     }
   });
 });
+
+// @desc    Update a specific attendance record by ID (Admin / Teacher)
+// @route   PUT /api/attendance/record/:id
+// @access  Private (Admin, Teacher)
+export const updateAttendanceRecord = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const { status, date, session } = req.body;
+
+  const existing = await prisma.attendanceRecord.findUnique({
+    where: { id },
+    include: { classroom: true, student: true }
+  });
+
+  if (!existing) {
+    res.status(404);
+    throw new Error('Attendance record not found');
+  }
+
+  const validStatuses = ['PRESENT', 'ABSENT', 'LATE'];
+  const nextStatus = status && validStatuses.includes(String(status).toUpperCase())
+    ? String(status).toUpperCase()
+    : existing.status;
+
+  const updated = await prisma.attendanceRecord.update({
+    where: { id },
+    data: {
+      status: nextStatus,
+      date: date !== undefined ? String(date).trim() : undefined,
+      session: session !== undefined ? String(session).trim() : undefined,
+      markedById: req.user.id
+    },
+    include: { classroom: true, student: true }
+  });
+
+  res.status(200).json({
+    success: true,
+    message: `Updated attendance record for ${updated.student?.identifier || 'student'} in ${updated.classroom?.code || 'course'} to ${updated.status}.`,
+    data: updated
+  });
+});
+
+// @desc    Delete a specific attendance record by ID (Admin)
+// @route   DELETE /api/attendance/record/:id
+// @access  Private (Admin)
+export const deleteAttendanceRecord = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const existing = await prisma.attendanceRecord.findUnique({ where: { id } });
+
+  if (!existing) {
+    res.status(404);
+    throw new Error('Attendance record not found');
+  }
+
+  await prisma.attendanceRecord.delete({ where: { id } });
+  res.status(200).json({
+    success: true,
+    message: 'Attendance record deleted successfully.'
+  });
+});

@@ -816,3 +816,42 @@ export const notifyIneligibleStudents = asyncHandler(async (req, res) => {
     data: { alertedCount: alerted.length, alerted }
   });
 });
+
+// @desc    Delete / reset a student's academic marks record (Admin)
+// @route   DELETE /api/marks/record/:id OR DELETE /api/marks/:usn/:subjectCode
+// @access  Private (Admin)
+export const deleteMarkRecord = asyncHandler(async (req, res) => {
+  const { id, usn, subjectCode } = req.params;
+
+  let existing = null;
+  if (id) {
+    existing = await prisma.academicMark.findUnique({ where: { id } });
+  } else if (usn && subjectCode) {
+    const student = await prisma.user.findFirst({
+      where: {
+        OR: [{ id: usn }, { identifier: String(usn).toUpperCase() }]
+      }
+    });
+    const classroom = await prisma.subjectClassroom.findFirst({
+      where: {
+        OR: [{ id: subjectCode }, { code: String(subjectCode).toUpperCase() }]
+      }
+    });
+    if (student && classroom) {
+      existing = await prisma.academicMark.findFirst({
+        where: { studentId: student.id, classroomId: classroom.id }
+      });
+    }
+  }
+
+  if (!existing) {
+    res.status(404);
+    throw new Error('Academic mark record not found');
+  }
+
+  await prisma.academicMark.delete({ where: { id: existing.id } });
+  res.status(200).json({
+    success: true,
+    message: 'Academic mark record cleared successfully.'
+  });
+});

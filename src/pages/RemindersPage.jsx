@@ -19,7 +19,9 @@ import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
 
 export const RemindersPage = () => {
-  const { role, currentStudent } = useApp();
+  const { role, authRole, currentStudent, subjects, students } = useApp();
+  const isAdmin = authRole === 'admin';
+  const canManage = role !== 'student' || isAdmin;
   const [reminders, setReminders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [testEmailToast, setTestEmailToast] = useState('');
@@ -31,7 +33,9 @@ export const RemindersPage = () => {
     message: '',
     category: 'NOTE_UPLOAD',
     sendToGmail: true,
-    targetAudience: 'ALL'
+    targetAudience: 'ALL',
+    classroomId: '',
+    recipientId: ''
   });
   const [dispatchToast, setDispatchToast] = useState('');
   const [loadError, setLoadError] = useState('');
@@ -98,11 +102,42 @@ export const RemindersPage = () => {
     }
   };
 
+  // Delete single reminder
+  const handleDeleteReminder = async (id) => {
+    if (!window.confirm('Delete this reminder notification?')) return;
+    try {
+      await api.deleteReminder(id);
+      setReminders(prev => prev.filter(r => r.id !== id));
+    } catch (err) {
+      alert(`⚠️ Failed to delete reminder: ${err?.message || 'Server error'}`);
+    }
+  };
+
+  // Clear all reminders (Admin clears entire system log)
+  const handleClearAllReminders = async () => {
+    if (!window.confirm(isAdmin ? 'Clear ALL system reminders?' : 'Clear your notifications?')) return;
+    try {
+      await api.clearReminders(isAdmin ? 'all' : undefined);
+      setReminders([]);
+    } catch (err) {
+      alert(`⚠️ Failed to clear reminders: ${err?.message || 'Server error'}`);
+    }
+  };
+
   // Dispatch Custom Reminder from Composer
   const handleComposerSubmit = async (e) => {
     e.preventDefault();
     try {
-      const res = await api.sendReminder(composerForm);
+      const payload = {
+        title: composerForm.title,
+        message: composerForm.message,
+        category: composerForm.category,
+        sendToGmail: composerForm.sendToGmail,
+        targetAudience: composerForm.targetAudience,
+        classroomId: composerForm.targetAudience === 'CLASSROOM' ? composerForm.classroomId : undefined,
+        recipientId: composerForm.targetAudience === 'STUDENT' ? composerForm.recipientId : undefined
+      };
+      const res = await api.sendReminder(payload);
       await refreshReminders().catch(() => {});
       setDispatchToast(res.message || 'Dual-channel reminder saved & dispatched to Classroom Stream & Gmail!');
       setTimeout(() => {
@@ -113,7 +148,9 @@ export const RemindersPage = () => {
           message: '',
           category: 'NOTE_UPLOAD',
           sendToGmail: true,
-          targetAudience: 'ALL'
+          targetAudience: 'ALL',
+          classroomId: '',
+          recipientId: ''
         });
       }, 1500);
     } catch (err) {
@@ -142,8 +179,8 @@ export const RemindersPage = () => {
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
-            {role !== 'student' && (
+          <div className="flex flex-wrap items-center gap-3">
+            {canManage && (
               <>
                 <button
                   onClick={handleTriggerRadar}
@@ -160,6 +197,16 @@ export const RemindersPage = () => {
                   <Send className="w-4 h-4" />
                   <span>Compose Dual Reminder</span>
                 </button>
+
+                {reminders.length > 0 && (
+                  <button
+                    onClick={handleClearAllReminders}
+                    className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold bg-[#FF0055]/15 text-[#FF8A9E] border border-[#FF0055]/40 hover:bg-[#FF0055]/30 transition-colors"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    <span>Clear All</span>
+                  </button>
+                )}
               </>
             )}
           </div>
@@ -269,8 +316,24 @@ export const RemindersPage = () => {
                   </div>
 
                   <p className="text-xs text-slate-300 leading-relaxed">{rem.message}</p>
-                  <div className="text-[10px] text-slate-500 font-mono pt-1">
-                    Dispatched: {new Date(rem.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500 font-mono pt-1">
+                    <div>
+                      Dispatched: {new Date(rem.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                      {rem.recipient && (
+                        <span className="ml-2 text-[#00F0FF]">
+                          • To: {rem.recipient.name} ({rem.recipient.identifier})
+                        </span>
+                      )}
+                    </div>
+                    {canManage && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteReminder(rem.id)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#FF0055]/10 text-[#FF8A9E] border border-[#FF0055]/30 hover:bg-[#FF0055]/25 transition-colors"
+                      >
+                        <Trash2 className="w-3 h-3" /> Delete
+                      </button>
+                    )}
                   </div>
                 </div>
               ))
@@ -307,6 +370,55 @@ export const RemindersPage = () => {
                   className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#00FF9D]"
                 />
               </div>
+
+              <div>
+                <label className="text-slate-400 block mb-1">Target Audience</label>
+                <select
+                  value={composerForm.targetAudience}
+                  onChange={(e) => setComposerForm({ ...composerForm, targetAudience: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#00FF9D]"
+                >
+                  <option value="ALL">All Students</option>
+                  <option value="TEACHERS">All Teachers / Faculty</option>
+                  <option value="EVERYONE">Everyone (All Students &amp; Teachers)</option>
+                  <option value="CLASSROOM">Specific Subject Classroom</option>
+                  <option value="STUDENT">Specific Student</option>
+                </select>
+              </div>
+
+              {composerForm.targetAudience === 'CLASSROOM' && (
+                <div>
+                  <label className="text-slate-400 block mb-1">Select Classroom</label>
+                  <select
+                    required
+                    value={composerForm.classroomId}
+                    onChange={(e) => setComposerForm({ ...composerForm, classroomId: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#00FF9D]"
+                  >
+                    <option value="">-- Choose Subject --</option>
+                    {subjects.map(s => (
+                      <option key={s.code} value={s.code}>{s.code} — {s.name}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {composerForm.targetAudience === 'STUDENT' && (
+                <div>
+                  <label className="text-slate-400 block mb-1">Select Student</label>
+                  <select
+                    required
+                    value={composerForm.recipientId}
+                    onChange={(e) => setComposerForm({ ...composerForm, recipientId: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white focus:outline-none focus:border-[#00FF9D]"
+                  >
+                    <option value="">-- Choose Student --</option>
+                    {students.map(st => (
+                      <option key={st.usn} value={st.usn}>{st.usn} — {st.name}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div>
                 <label className="text-slate-400 block mb-1">Target Category</label>

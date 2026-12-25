@@ -18,10 +18,10 @@ export const calculateGrade = (totalMarks) => {
 const INITIAL_SUBJECTS = SUBJECT_LIST;
 
 const INITIAL_TEACHERS = [
-  { id: 'FAC-CSE-101', name: 'Faculty Member 01', email: 'faculty01@sdmit.in', department: 'CSE', designation: 'Professor & Head', subjects: ['BCS501', 'BIS586'], phone: '', avatar: null },
-  { id: 'FAC-CSE-102', name: 'Faculty Member 02', email: 'faculty02@sdmit.in', department: 'CSE', designation: 'Associate Professor', subjects: ['BCS502', 'BRMK557'], phone: '', avatar: null },
-  { id: 'FAC-CSE-103', name: 'Faculty Member 03', email: 'faculty03@sdmit.in', department: 'CSE', designation: 'Assistant Professor', subjects: ['BCS503', 'BCS515B'], phone: '', avatar: null },
-  { id: 'FAC-CSE-104', name: 'Faculty Member 04', email: 'faculty04@sdmit.in', department: 'CSE', designation: 'Assistant Professor', subjects: ['BAIL504', 'BCS508'], phone: '', avatar: null }
+  { id: 'FAC-ISE-101', name: 'Faculty Member 01', email: 'faculty01@sdmit.in', department: 'ISE', designation: 'Professor & Head', subjects: ['BCS501', 'BIS586'], phone: '', avatar: null },
+  { id: 'FAC-ISE-102', name: 'Faculty Member 02', email: 'faculty02@sdmit.in', department: 'ISE', designation: 'Associate Professor', subjects: ['BCS502', 'BRMK557'], phone: '', avatar: null },
+  { id: 'FAC-ISE-103', name: 'Faculty Member 03', email: 'faculty03@sdmit.in', department: 'ISE', designation: 'Assistant Professor', subjects: ['BCS503', 'BCS515B'], phone: '', avatar: null },
+  { id: 'FAC-ISE-104', name: 'Faculty Member 04', email: 'faculty04@sdmit.in', department: 'ISE', designation: 'Assistant Professor', subjects: ['BAIL504', 'BCS508'], phone: '', avatar: null }
 ];
 
 export const AppProvider = ({ children }) => {
@@ -66,7 +66,7 @@ export const AppProvider = ({ children }) => {
   });
 
   const [activeStudentUSN, setActiveStudentUSN] = useState(() => {
-    return localStorage.getItem('sst_active_student_usn') || '4SU24CS001';
+    return localStorage.getItem('sst_active_student_usn') || '4SU24IS001';
   });
 
   const [activeStudentEmail, setActiveStudentEmail] = useState(() => {
@@ -75,11 +75,11 @@ export const AppProvider = ({ children }) => {
 
   const [activeTeacherId, setActiveTeacherId] = useState(() => {
     const saved = localStorage.getItem('sst_active_teacher_id');
-    if (saved && saved.includes('FAC-ISE')) {
-      localStorage.setItem('sst_active_teacher_id', 'FAC-CSE-101');
-      return 'FAC-CSE-101';
+    if (saved && saved.includes('FAC-CSE')) {
+      localStorage.setItem('sst_active_teacher_id', 'FAC-ISE-101');
+      return 'FAC-ISE-101';
     }
-    return saved || 'FAC-CSE-101';
+    return saved || 'FAC-ISE-101';
   });
 
   const [activeTeacherSubject, setActiveTeacherSubjectState] = useState(() => {
@@ -97,13 +97,15 @@ export const AppProvider = ({ children }) => {
     const saved = localStorage.getItem('sst_students');
     const savedVer = localStorage.getItem('sst_roster_version');
     if (
-      savedVer !== 'sdmit_cse_clean_v5' ||
+      savedVer !== 'sdmit_ise_clean_v7' ||
       !saved ||
-      !saved.includes('4SU24CS001') ||
+      !saved.includes('4SU24IS001') ||
+      saved.includes('4SU24CS') ||
+      saved.includes('"department":"CSE"') ||
       saved.includes('97.5') ||
       saved.includes('1MS21IS')
     ) {
-      localStorage.setItem('sst_roster_version', 'sdmit_cse_clean_v5');
+      localStorage.setItem('sst_roster_version', 'sdmit_ise_clean_v7');
       localStorage.setItem('sst_students', JSON.stringify(INITIAL_STUDENTS));
       return INITIAL_STUDENTS;
     }
@@ -112,7 +114,7 @@ export const AppProvider = ({ children }) => {
 
   const [teachers, setTeachers] = useState(() => {
     const saved = localStorage.getItem('sst_teachers');
-    if (!saved || saved.includes('Sunita') || saved.includes('FAC-ISE') || saved.includes('@college.edu') || saved.includes('+91 98000')) {
+    if (!saved || saved.includes('Sunita') || saved.includes('FAC-CSE') || saved.includes('"department":"CSE"') || saved.includes('@college.edu') || saved.includes('+91 98000')) {
       localStorage.setItem('sst_teachers', JSON.stringify(INITIAL_TEACHERS));
       return INITIAL_TEACHERS;
     }
@@ -784,7 +786,7 @@ export const AppProvider = ({ children }) => {
 
   const clearNotifications = () => {
     setNotifications([]);
-    api.clearReminders().catch(() => {});
+    api.clearReminders(authRole === 'admin' ? 'all' : undefined).catch(() => {});
   };
 
   // Master CSV Export for Admin
@@ -824,6 +826,7 @@ export const AppProvider = ({ children }) => {
       const res = await api.createTeacher(teacherData);
       if (res?.data) {
         setTeachers(prev => [res.data, ...prev]);
+        await syncAllFromDatabase();
         addNotification({
           title: 'Faculty Added',
           message: `${res.data.name} saved to database.`,
@@ -831,12 +834,38 @@ export const AppProvider = ({ children }) => {
         });
         triggerSyncPulse();
       }
+      return res;
     } catch (err) {
       addNotification({
         title: 'Faculty Creation Failed',
         message: err.message || 'Could not appoint teacher in database.',
         type: 'warning'
       });
+      throw err;
+    }
+  };
+
+  const updateTeacher = async (id, teacherData) => {
+    try {
+      const res = await api.updateTeacher(id, teacherData);
+      if (res?.data) {
+        setTeachers(prev => prev.map(t => (t.id === id || t.dbId === id ? res.data : t)));
+        await syncAllFromDatabase();
+        addNotification({
+          title: 'Faculty Updated',
+          message: `${res.data.name} (${res.data.id}) updated in database.`,
+          type: 'success'
+        });
+        triggerSyncPulse();
+      }
+      return res;
+    } catch (err) {
+      addNotification({
+        title: 'Faculty Update Failed',
+        message: err.message || 'Could not update teacher in database.',
+        type: 'warning'
+      });
+      throw err;
     }
   };
 
@@ -872,10 +901,12 @@ export const AppProvider = ({ children }) => {
             credits: created.credits,
             department: created.department,
             semester: created.semester,
-            faculty: subData.faculty || 'Faculty Instructor',
+            faculty: created.teacher?.name || subData.faculty || 'Faculty Instructor',
+            facultyEmail: created.teacher?.email || '',
             hasLab: ['BCS502', 'BAIL504', 'BIS586'].includes(created.code)
           }
         ]);
+        await syncAllFromDatabase();
         addNotification({
           title: 'Subject Classroom Created',
           message: `Course ${created.code} (${created.name}) saved to database.`,
@@ -883,12 +914,37 @@ export const AppProvider = ({ children }) => {
         });
         triggerSyncPulse();
       }
+      return res;
     } catch (err) {
       addNotification({
         title: 'Subject Creation Failed',
         message: err.message || 'Could not create course classroom.',
         type: 'warning'
       });
+      throw err;
+    }
+  };
+
+  const updateSubject = async (code, subData) => {
+    try {
+      const res = await api.updateClassroom(code, subData);
+      if (res?.data) {
+        await syncAllFromDatabase();
+        addNotification({
+          title: 'Course Updated',
+          message: `Course ${res.data.code} (${res.data.name}) updated in database.`,
+          type: 'success'
+        });
+        triggerSyncPulse();
+      }
+      return res;
+    } catch (err) {
+      addNotification({
+        title: 'Course Update Failed',
+        message: err.message || 'Could not update course classroom.',
+        type: 'warning'
+      });
+      throw err;
     }
   };
 
@@ -911,6 +967,82 @@ export const AppProvider = ({ children }) => {
     }
   };
 
+  const updateAttendanceRecord = async (recordId, payload) => {
+    try {
+      const res = await api.updateAttendanceRecord(recordId, payload);
+      await syncAllFromDatabase();
+      addNotification({
+        title: 'Attendance Record Updated',
+        message: res?.message || 'Attendance entry updated in database.',
+        type: 'success'
+      });
+      triggerSyncPulse();
+      return res;
+    } catch (err) {
+      addNotification({
+        title: 'Attendance Update Failed',
+        message: err.message || 'Could not update attendance record.',
+        type: 'warning'
+      });
+      throw err;
+    }
+  };
+
+  const deleteAttendanceRecord = async (recordId) => {
+    try {
+      const res = await api.deleteAttendanceRecord(recordId);
+      await syncAllFromDatabase();
+      addNotification({
+        title: 'Attendance Record Deleted',
+        message: res?.message || 'Attendance entry removed from database.',
+        type: 'warning'
+      });
+      triggerSyncPulse();
+      return res;
+    } catch (err) {
+      addNotification({
+        title: 'Attendance Deletion Failed',
+        message: err.message || 'Could not delete attendance record.',
+        type: 'warning'
+      });
+      throw err;
+    }
+  };
+
+  const deleteMarkRecord = async (usn, subjectCode) => {
+    try {
+      const res = await api.deleteMarkRecord(usn, subjectCode);
+      await syncAllFromDatabase();
+      addNotification({
+        title: 'Marks Record Cleared',
+        message: `Cleared ${subjectCode} marks for ${usn}.`,
+        type: 'warning'
+      });
+      triggerSyncPulse();
+      return res;
+    } catch (err) {
+      addNotification({
+        title: 'Marks Clear Failed',
+        message: err.message || 'Could not clear marks record.',
+        type: 'warning'
+      });
+      throw err;
+    }
+  };
+
+  const resetUserPassword = async (id, password) => {
+    const res = await api.resetUserPassword(id, password);
+    addNotification({
+      title: 'Password Reset',
+      message: res?.message || `Password reset for ${id}.`,
+      type: 'success'
+    });
+    triggerSyncPulse();
+    return res;
+  };
+
+  const isAdmin = authRole === 'admin';
+
   // Resolve active user matching logged-in Gmail / USN / Faculty ID
   const currentStudent =
     students.find(
@@ -926,6 +1058,7 @@ export const AppProvider = ({ children }) => {
         toggleTheme,
         isAuthenticated,
         authRole,
+        isAdmin,
         role,
         switchRole,
         login,
@@ -942,17 +1075,24 @@ export const AppProvider = ({ children }) => {
         setActiveTeacherId,
         activeTeacherSubject,
         setActiveTeacherSubject,
+        syncAllFromDatabase,
         updateStudentProfile,
         addStudent,
         deleteStudent,
         markAttendanceRoster,
         markSingleStudentAttendance,
+        updateAttendanceRecord,
+        deleteAttendanceRecord,
         updateStudentMarks,
         bulkSaveTeacherMarks,
+        deleteMarkRecord,
         addTeacher,
+        updateTeacher,
         deleteTeacher,
         addSubject,
+        updateSubject,
         deleteSubject,
+        resetUserPassword,
         exportStudentsCSV,
         notifications,
         markNotificationRead,

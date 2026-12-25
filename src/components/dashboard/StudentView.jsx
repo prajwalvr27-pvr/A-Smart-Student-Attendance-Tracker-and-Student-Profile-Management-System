@@ -19,8 +19,16 @@ import {
   XCircle,
   Clock,
   GraduationCap,
-  Layers
+  Layers,
+  Edit2,
+  Trash2,
+  Plus,
+  Send,
+  ShieldCheck,
+  RefreshCw,
+  X
 } from 'lucide-react';
+import { api } from '../../services/api';
 import {
   Chart as ChartJS,
   RadialLinearScale,
@@ -60,7 +68,13 @@ export const StudentView = () => {
     authRole,
     activeStudentUSN,
     setActiveStudentUSN,
-    currentStudent
+    currentStudent,
+    updateStudentProfile,
+    deleteStudent,
+    updateAttendanceRecord,
+    deleteAttendanceRecord,
+    updateStudentMarks,
+    deleteMarkRecord
   } = useApp();
 
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
@@ -68,9 +82,137 @@ export const StudentView = () => {
   const [attStatusFilter, setAttStatusFilter] = useState('ALL');
   const [activityFilter, setActivityFilter] = useState('ALL');
 
+  // Admin Edit & Action States
+  const isAdminInspecting = authRole === 'admin';
+  const [adminToast, setAdminToast] = useState('');
+  const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
+  const [editProfileForm, setEditProfileForm] = useState({
+    usn: '', name: '', email: '', phone: '', department: 'ISE', semester: 5, section: 'A', skills: '', achievements: '', gmailAlertsEnabled: true, newPassword: ''
+  });
+  const [editingMarkSub, setEditingMarkSub] = useState(null);
+  const [editMarkForm, setEditMarkForm] = useState({ assignTest1: 0, ia1: 0, assignTest2: 0, ia2: 0, labMarks: 0, see: 0, hasLab: false });
+  const [isAddActivityOpen, setIsAddActivityOpen] = useState(false);
+  const [newActivityForm, setNewActivityForm] = useState({ category: 'Academic & Labs', title: '', detail: '', date: new Date().toISOString().split('T')[0], status: 'Completed' });
+  const [isAlertModalOpen, setIsAlertModalOpen] = useState(false);
+  const [alertForm, setAlertForm] = useState({ title: '', message: '', sendToGmail: true });
+
   // Active student reference (strictly locked to authenticated student's own profile)
   const student = currentStudent || students[0];
-  const isAdminInspecting = authRole === 'admin';
+
+  const showAdminToast = (msg) => {
+    setAdminToast(msg);
+    setTimeout(() => setAdminToast(''), 5000);
+  };
+
+  const openEditProfileModal = () => {
+    setEditProfileForm({
+      usn: student.usn || '',
+      name: student.name || '',
+      email: student.email || '',
+      phone: student.phone || '',
+      department: student.department || 'ISE',
+      semester: student.semester || 5,
+      section: student.section || 'A',
+      skills: Array.isArray(student.skills) ? student.skills.join(', ') : '',
+      achievements: Array.isArray(student.achievements) ? student.achievements.join(', ') : '',
+      gmailAlertsEnabled: student.gmailAlertsEnabled !== false,
+      newPassword: ''
+    });
+    setIsEditProfileOpen(true);
+  };
+
+  const handleSaveAdminProfile = async (e) => {
+    e.preventDefault();
+    await updateStudentProfile(student.usn, {
+      usn: editProfileForm.usn,
+      name: editProfileForm.name,
+      email: editProfileForm.email,
+      phone: editProfileForm.phone,
+      department: editProfileForm.department,
+      semester: Number(editProfileForm.semester),
+      section: editProfileForm.section,
+      skills: editProfileForm.skills.split(',').map(s => s.trim()).filter(Boolean),
+      achievements: editProfileForm.achievements.split(',').map(s => s.trim()).filter(Boolean),
+      gmailAlertsEnabled: Boolean(editProfileForm.gmailAlertsEnabled),
+      ...(editProfileForm.newPassword?.trim() ? { newPassword: editProfileForm.newPassword.trim() } : {})
+    });
+    setIsEditProfileOpen(false);
+    showAdminToast(`✓ Updated student profile for ${editProfileForm.name}.`);
+  };
+
+  const openEditMarksModal = (sub, evaluated) => {
+    setEditingMarkSub(sub);
+    setEditMarkForm({
+      assignTest1: evaluated.assignTest1,
+      ia1: evaluated.ia1,
+      assignTest2: evaluated.assignTest2,
+      ia2: evaluated.ia2,
+      labMarks: evaluated.labMarks,
+      see: evaluated.see,
+      hasLab: evaluated.hasLab
+    });
+  };
+
+  const handleSaveAdminMarks = (e) => {
+    e.preventDefault();
+    if (!editingMarkSub) return;
+    updateStudentMarks(student.usn, editingMarkSub.code, {
+      assignTest1: Number(editMarkForm.assignTest1) || 0,
+      ia1: Number(editMarkForm.ia1) || 0,
+      assignTest2: Number(editMarkForm.assignTest2) || 0,
+      ia2: Number(editMarkForm.ia2) || 0,
+      labMarks: Number(editMarkForm.labMarks) || 0,
+      see: Number(editMarkForm.see) || 0,
+      hasLab: Boolean(editMarkForm.hasLab)
+    });
+    showAdminToast(`✓ Updated ${editingMarkSub.code} marks for ${student.name}.`);
+    setEditingMarkSub(null);
+  };
+
+  const handleAddAdminActivity = async (e) => {
+    e.preventDefault();
+    const updatedActivities = [
+      { id: `act-${Date.now()}`, ...newActivityForm },
+      ...(student.activities || [])
+    ];
+    await updateStudentProfile(student.usn, { activities: updatedActivities });
+    setIsAddActivityOpen(false);
+    setNewActivityForm({ category: 'Academic & Labs', title: '', detail: '', date: new Date().toISOString().split('T')[0], status: 'Completed' });
+    showAdminToast(`✓ Added activity to ${student.name}'s timeline.`);
+  };
+
+  const handleDeleteAdminActivity = async (actId) => {
+    const updatedActivities = (student.activities || []).filter(a => a.id !== actId);
+    await updateStudentProfile(student.usn, { activities: updatedActivities });
+    showAdminToast(`✓ Removed activity from ${student.name}'s timeline.`);
+  };
+
+  const handleSendDirectAlert = async (e) => {
+    e.preventDefault();
+    try {
+      await api.sendReminder({
+        recipientId: student.id || student.usn,
+        title: alertForm.title,
+        message: alertForm.message,
+        category: 'ANNOUNCEMENT',
+        sendToGmail: alertForm.sendToGmail
+      });
+      setIsAlertModalOpen(false);
+      setAlertForm({ title: '', message: '', sendToGmail: true });
+      showAdminToast(`✓ Sent direct alert to ${student.name} (${student.email}).`);
+    } catch (err) {
+      showAdminToast(`⚠️ Failed to send alert: ${err?.message || 'Error'}`);
+    }
+  };
+
+  const handleSendRecoveryPlan = async () => {
+    try {
+      const res = await api.sendRecoveryPlan({ studentId: student.id || student.usn });
+      showAdminToast(res?.message || `✓ AI Recovery Plan sent to ${student.name}.`);
+    } catch (err) {
+      showAdminToast(`⚠️ Recovery plan error: ${err?.message || 'Error'}`);
+    }
+  };
 
   // Calculate overall attendance metrics & recovery target
   const subKeys = Object.keys(student.attendance || {});
@@ -303,6 +445,43 @@ export const StudentView = () => {
                 <Printer className="w-3.5 h-3.5" />
                 <span>My Transcript PDF</span>
               </button>
+
+              {isAdminInspecting && (
+                <div className="w-full grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={openEditProfileModal}
+                    className="flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-[10px] font-bold bg-[#00FF9D]/15 text-[#00FF9D] border border-[#00FF9D]/40 hover:bg-[#00FF9D]/30 transition-all"
+                  >
+                    <Edit2 className="w-3 h-3" /> Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsAlertModalOpen(true)}
+                    className="flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-[10px] font-bold bg-[#B026FF]/15 text-[#d99bff] border border-[#B026FF]/40 hover:bg-[#B026FF]/30 transition-all"
+                  >
+                    <Send className="w-3 h-3" /> Alert
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSendRecoveryPlan}
+                    className="flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-[10px] font-bold bg-[#FFB800]/15 text-[#FFB800] border border-[#FFB800]/40 hover:bg-[#FFB800]/30 transition-all"
+                  >
+                    <Sparkles className="w-3 h-3" /> AI Plan
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (window.confirm(`Permanently delete student ${student.name} (${student.usn})?`)) {
+                        deleteStudent(student.usn);
+                      }
+                    }}
+                    className="flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-[10px] font-bold bg-[#FF0055]/15 text-[#FF8A9E] border border-[#FF0055]/40 hover:bg-[#FF0055]/30 transition-all"
+                  >
+                    <Trash2 className="w-3 h-3" /> Delete
+                  </button>
+                </div>
+              )}
             </div>
 
           </div>
@@ -340,6 +519,13 @@ export const StudentView = () => {
         </div>
 
       </div>
+
+      {adminToast && (
+        <div className="p-3 rounded-2xl bg-[#00FF9D]/15 border border-[#00FF9D]/50 text-[#00FF9D] text-xs font-bold flex items-center gap-2 animate-fadeIn">
+          <ShieldCheck className="w-4 h-4 shrink-0" />
+          <span>{adminToast}</span>
+        </div>
+      )}
 
       {/* Embedded AI Performance Coach & Risk Radar Card */}
       <StudentAiCoachCard student={student} />
@@ -567,12 +753,13 @@ export const StudentView = () => {
                   <th className="py-2.5 px-4 hidden sm:table-cell">Session Slot</th>
                   <th className="py-2.5 px-4 hidden md:table-cell">Instructor</th>
                   <th className="py-2.5 px-4 text-center">Status</th>
+                  {isAdminInspecting && <th className="py-2.5 px-4 text-center">Admin Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#1A234A]">
                 {filteredAttendanceLog.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-6 text-center text-slate-400">
+                    <td colSpan={isAdminInspecting ? 6 : 5} className="py-6 text-center text-slate-400">
                       No matching attendance sessions recorded.
                     </td>
                   </tr>
@@ -597,6 +784,32 @@ export const StudentView = () => {
                           </span>
                         )}
                       </td>
+                      {isAdminInspecting && (
+                        <td className="py-2.5 px-4 text-center">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => updateAttendanceRecord(rec.id, { status: rec.status === 'PRESENT' ? 'ABSENT' : 'PRESENT' })}
+                              className="px-2 py-1 rounded-lg text-[10px] font-bold bg-[#00F0FF]/15 text-[#00F0FF] border border-[#00F0FF]/30 hover:bg-[#00F0FF]/30 transition-colors"
+                              title="Toggle Present/Absent"
+                            >
+                              <RefreshCw className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (window.confirm(`Delete this ${rec.subjectCode} attendance record (${rec.date})?`)) {
+                                  deleteAttendanceRecord(rec.id);
+                                }
+                              }}
+                              className="px-2 py-1 rounded-lg text-[10px] font-bold bg-[#FF0055]/15 text-[#FF8A9E] border border-[#FF0055]/30 hover:bg-[#FF0055]/30 transition-colors"
+                              title="Delete Record"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   ))
                 )}
@@ -654,6 +867,7 @@ export const StudentView = () => {
                 <th className="py-3 px-2 text-center">Total (100)</th>
                 <th className="py-3 px-3 text-center">Grade</th>
                 <th className="py-3 px-2 text-center">GP</th>
+                {isAdminInspecting && <th className="py-3 px-2 text-center">Admin</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-[#1A234A]">
@@ -741,6 +955,32 @@ export const StudentView = () => {
                     <td className="py-3 px-2 text-center font-mono font-bold text-[#00FF9D]">
                       {evaluated.gradePoint}
                     </td>
+                    {isAdminInspecting && (
+                      <td className="py-3 px-2 text-center">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openEditMarksModal(sub, evaluated)}
+                            className="p-1.5 rounded-lg bg-[#00F0FF]/15 text-[#00F0FF] border border-[#00F0FF]/30 hover:bg-[#00F0FF]/30 transition-colors"
+                            title={`Edit ${sub.code} marks`}
+                          >
+                            <Edit2 className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (window.confirm(`Clear all ${sub.code} marks for ${student.name}?`)) {
+                                deleteMarkRecord(student.usn, sub.code);
+                              }
+                            }}
+                            className="p-1.5 rounded-lg bg-[#FF0055]/15 text-[#FF8A9E] border border-[#FF0055]/30 hover:bg-[#FF0055]/30 transition-colors"
+                            title={`Clear ${sub.code} marks`}
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 );
               })}
@@ -798,6 +1038,15 @@ export const StudentView = () => {
                 {cat === 'ALL' ? 'All Activities' : cat}
               </button>
             ))}
+            {isAdminInspecting && (
+              <button
+                type="button"
+                onClick={() => setIsAddActivityOpen(true)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-bold bg-[#00F0FF] text-[#050814] hover:bg-[#3af4ff] transition-all ml-1"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add Activity
+              </button>
+            )}
           </div>
         </div>
 
@@ -825,9 +1074,21 @@ export const StudentView = () => {
                   <p className="text-[11px] text-slate-300 leading-relaxed">{act.detail}</p>
                 </div>
 
-                <span className="px-2.5 py-1 rounded-full text-[10px] font-mono font-bold bg-[#00FF9D]/15 text-[#00FF9D] border border-[#00FF9D]/30 shrink-0">
-                  {act.status}
-                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span className="px-2.5 py-1 rounded-full text-[10px] font-mono font-bold bg-[#00FF9D]/15 text-[#00FF9D] border border-[#00FF9D]/30">
+                    {act.status}
+                  </span>
+                  {isAdminInspecting && !String(act.id).startsWith('comment-') && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteAdminActivity(act.id)}
+                      className="p-1.5 rounded-lg bg-[#FF0055]/15 text-[#FF8A9E] border border-[#FF0055]/30 hover:bg-[#FF0055]/30 transition-colors"
+                      title="Delete Activity"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
               </div>
             ))
           )}
@@ -897,6 +1158,203 @@ export const StudentView = () => {
         onClose={() => setIsReportModalOpen(false)}
         specificStudent={student}
       />
+
+      {/* Admin Edit Student Profile Modal */}
+      {isAdminInspecting && isEditProfileOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+          <div className="w-full max-w-lg bg-[#0B1026] border border-[#00FF9D]/40 rounded-2xl p-6 space-y-4 shadow-2xl text-xs">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-white">Admin: Edit Student Profile ({student.usn})</h3>
+              <button type="button" onClick={() => setIsEditProfileOpen(false)} className="text-slate-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveAdminProfile} className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-slate-400 block mb-1">USN</label>
+                  <input type="text" required value={editProfileForm.usn} onChange={(e) => setEditProfileForm({ ...editProfileForm, usn: e.target.value.toUpperCase() })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">Name</label>
+                  <input type="text" required value={editProfileForm.name} onChange={(e) => setEditProfileForm({ ...editProfileForm, name: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-slate-400 block mb-1">Email</label>
+                  <input type="email" required value={editProfileForm.email} onChange={(e) => setEditProfileForm({ ...editProfileForm, email: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">Phone</label>
+                  <input type="text" value={editProfileForm.phone} onChange={(e) => setEditProfileForm({ ...editProfileForm, phone: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="text-slate-400 block mb-1">Department</label>
+                  <input type="text" value={editProfileForm.department} onChange={(e) => setEditProfileForm({ ...editProfileForm, department: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">Semester</label>
+                  <input type="number" min="1" max="8" value={editProfileForm.semester} onChange={(e) => setEditProfileForm({ ...editProfileForm, semester: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">Section</label>
+                  <input type="text" value={editProfileForm.section} onChange={(e) => setEditProfileForm({ ...editProfileForm, section: e.target.value.toUpperCase() })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+                </div>
+              </div>
+              <div>
+                <label className="text-slate-400 block mb-1">Skills (comma-separated)</label>
+                <input type="text" value={editProfileForm.skills} onChange={(e) => setEditProfileForm({ ...editProfileForm, skills: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+              </div>
+              <div>
+                <label className="text-slate-400 block mb-1">Achievements (comma-separated)</label>
+                <input type="text" value={editProfileForm.achievements} onChange={(e) => setEditProfileForm({ ...editProfileForm, achievements: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] cursor-pointer">
+                  <input type="checkbox" checked={editProfileForm.gmailAlertsEnabled} onChange={(e) => setEditProfileForm({ ...editProfileForm, gmailAlertsEnabled: e.target.checked })} className="accent-[#00FF9D]" />
+                  <span className="text-slate-200">Gmail Alerts Active</span>
+                </label>
+                <input type="text" placeholder="Reset Password (optional)" value={editProfileForm.newPassword} onChange={(e) => setEditProfileForm({ ...editProfileForm, newPassword: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#1A234A]">
+                <button type="button" onClick={() => setIsEditProfileOpen(false)} className="px-4 py-2 rounded-xl bg-[#111836] text-slate-300">Cancel</button>
+                <button type="submit" className="px-5 py-2 rounded-xl font-bold bg-[#00FF9D] text-[#050814]">Save Changes</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Admin Edit Marks Modal */}
+      {isAdminInspecting && editingMarkSub && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+          <div className="w-full max-w-md bg-[#0B1026] border border-[#00F0FF]/40 rounded-2xl p-6 space-y-4 shadow-2xl text-xs">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-white">Edit Marks: {editingMarkSub.code} ({student.usn})</h3>
+              <button type="button" onClick={() => setEditingMarkSub(null)} className="text-slate-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveAdminMarks} className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-slate-400 block mb-1">1st Assign Test (0-25)</label>
+                  <input type="number" min="0" max="25" step="0.5" value={editMarkForm.assignTest1} onChange={(e) => setEditMarkForm({ ...editMarkForm, assignTest1: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white font-mono" />
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">1st IA (0-25)</label>
+                  <input type="number" min="0" max="25" step="0.5" value={editMarkForm.ia1} onChange={(e) => setEditMarkForm({ ...editMarkForm, ia1: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white font-mono" />
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">2nd Assign Test (0-25)</label>
+                  <input type="number" min="0" max="25" step="0.5" value={editMarkForm.assignTest2} onChange={(e) => setEditMarkForm({ ...editMarkForm, assignTest2: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white font-mono" />
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">2nd IA (0-25)</label>
+                  <input type="number" min="0" max="25" step="0.5" value={editMarkForm.ia2} onChange={(e) => setEditMarkForm({ ...editMarkForm, ia2: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white font-mono" />
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">Lab Marks (0-50)</label>
+                  <input type="number" min="0" max="50" step="0.5" value={editMarkForm.labMarks} onChange={(e) => setEditMarkForm({ ...editMarkForm, labMarks: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white font-mono" />
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">SEE Marks (0-100)</label>
+                  <input type="number" min="0" max="100" step="1" value={editMarkForm.see} onChange={(e) => setEditMarkForm({ ...editMarkForm, see: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white font-mono" />
+                </div>
+              </div>
+              <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
+                <input type="checkbox" checked={editMarkForm.hasLab} onChange={(e) => setEditMarkForm({ ...editMarkForm, hasLab: e.target.checked })} className="accent-[#00F0FF]" />
+                <span>Include Lab Component (50 marks)</span>
+              </label>
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#1A234A]">
+                <button type="button" onClick={() => setEditingMarkSub(null)} className="px-4 py-2 rounded-xl bg-[#111836] text-slate-300">Cancel</button>
+                <button type="submit" className="px-5 py-2 rounded-xl font-bold bg-[#00F0FF] text-[#050814]">Save Marks</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Admin Add Activity Modal */}
+      {isAdminInspecting && isAddActivityOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+          <div className="w-full max-w-md bg-[#0B1026] border border-[#00FF9D]/40 rounded-2xl p-6 space-y-4 shadow-2xl text-xs">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-white">Add Activity for {student.name}</h3>
+              <button type="button" onClick={() => setIsAddActivityOpen(false)} className="text-slate-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleAddAdminActivity} className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-slate-400 block mb-1">Category</label>
+                  <select value={newActivityForm.category} onChange={(e) => setNewActivityForm({ ...newActivityForm, category: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white">
+                    <option value="Academic & Labs">Academic &amp; Labs</option>
+                    <option value="Tests & Assessments">Tests &amp; Assessments</option>
+                    <option value="Technical & Events">Technical &amp; Events</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">Date</label>
+                  <input type="date" value={newActivityForm.date} onChange={(e) => setNewActivityForm({ ...newActivityForm, date: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white font-mono" />
+                </div>
+              </div>
+              <div>
+                <label className="text-slate-400 block mb-1">Title</label>
+                <input type="text" required value={newActivityForm.title} onChange={(e) => setNewActivityForm({ ...newActivityForm, title: e.target.value })} placeholder="e.g. Lab Viva Completed" className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+              </div>
+              <div>
+                <label className="text-slate-400 block mb-1">Details</label>
+                <textarea rows={3} required value={newActivityForm.detail} onChange={(e) => setNewActivityForm({ ...newActivityForm, detail: e.target.value })} placeholder="Activity description..." className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+              </div>
+              <div>
+                <label className="text-slate-400 block mb-1">Status</label>
+                <input type="text" value={newActivityForm.status} onChange={(e) => setNewActivityForm({ ...newActivityForm, status: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#1A234A]">
+                <button type="button" onClick={() => setIsAddActivityOpen(false)} className="px-4 py-2 rounded-xl bg-[#111836] text-slate-300">Cancel</button>
+                <button type="submit" className="px-5 py-2 rounded-xl font-bold bg-[#00FF9D] text-[#050814]">Add Activity</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Admin Direct Alert Modal */}
+      {isAdminInspecting && isAlertModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+          <div className="w-full max-w-md bg-[#0B1026] border border-[#B026FF]/40 rounded-2xl p-6 space-y-4 shadow-2xl text-xs">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-white">Send Direct Alert to {student.name}</h3>
+              <button type="button" onClick={() => setIsAlertModalOpen(false)} className="text-slate-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSendDirectAlert} className="space-y-3">
+              <div>
+                <label className="text-slate-400 block mb-1">Alert Title</label>
+                <input type="text" required value={alertForm.title} onChange={(e) => setAlertForm({ ...alertForm, title: e.target.value })} placeholder="Notice from Admin" className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+              </div>
+              <div>
+                <label className="text-slate-400 block mb-1">Message</label>
+                <textarea rows={3} required value={alertForm.message} onChange={(e) => setAlertForm({ ...alertForm, message: e.target.value })} placeholder="Enter message..." className="w-full px-3 py-2 rounded-xl bg-[#111836] border border-[#1A234A] text-white" />
+              </div>
+              <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
+                <input type="checkbox" checked={alertForm.sendToGmail} onChange={(e) => setAlertForm({ ...alertForm, sendToGmail: e.target.checked })} className="accent-[#B026FF]" />
+                <span>Also send to {student.email}</span>
+              </label>
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#1A234A]">
+                <button type="button" onClick={() => setIsAlertModalOpen(false)} className="px-4 py-2 rounded-xl bg-[#111836] text-slate-300">Cancel</button>
+                <button type="submit" className="px-5 py-2 rounded-xl font-bold bg-[#B026FF] text-white">Send Alert</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
     </div>
   );
