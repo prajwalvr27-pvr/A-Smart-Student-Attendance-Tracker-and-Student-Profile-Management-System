@@ -1,57 +1,207 @@
 import nodemailer from 'nodemailer';
 
-// Non-blocking Nodemailer Gmail SMTP Service
+/**
+ * Dual-mode Gmail Service:
+ * 1. Priority: Gmail OAuth 2.0 (GMAIL_USER + CLIENT_ID + CLIENT_SECRET + REFRESH_TOKEN)
+ * 2. Fallback: Gmail SMTP App Password (GMAIL_USER + GMAIL_APP_PASSWORD)
+ * 3. Safe Dev Fallback: Non-blocking SIMULATED_DEV console logger
+ */
 class EmailService {
   constructor() {
-    this.user = process.env.GMAIL_USER || '';
-    this.pass = process.env.GMAIL_APP_PASSWORD || '';
-    this.isConfigured = Boolean(this.user && this.pass);
+    this._cachedAccessToken = null;
+    this._accessTokenExpiry = 0;
+  }
 
-    if (this.isConfigured) {
-      this.transporter = nodemailer.createTransport({
-        service: 'gmail',
-        auth: {
-          user: this.user,
-          pass: this.pass
-        }
-      });
-      console.log('✉️ [Gmail SMTP] Live Nodemailer transport configured with Gmail.');
-    } else {
-      console.log('ℹ️ [Gmail SMTP] Running in non-blocking SIMULATED_DEV mode. Emails will be logged safely with dual-channel confirmation.');
+  getConfig() {
+    const user = (process.env.GMAIL_USER || '').trim();
+    const pass = (process.env.GMAIL_APP_PASSWORD || '').trim();
+    const clientId = (process.env.GMAIL_OAUTH_CLIENT_ID || '').trim();
+    const clientSecret = (process.env.GMAIL_OAUTH_CLIENT_SECRET || '').trim();
+    const refreshToken = (process.env.GMAIL_OAUTH_REFRESH_TOKEN || '').trim();
+    const redirectUri = (process.env.GMAIL_OAUTH_REDIRECT_URI || 'https://developers.google.com/oauthplayground').trim();
+
+    const oauthConfigured = Boolean(user && clientId && clientSecret && refreshToken);
+    const smtpConfigured = Boolean(user && pass);
+
+    return {
+      user,
+      pass,
+      clientId,
+      clientSecret,
+      refreshToken,
+      redirectUri,
+      oauthConfigured,
+      smtpConfigured
+    };
+  }
+
+  getTransportStatus() {
+    const cfg = this.getConfig();
+    if (cfg.oauthConfigured) {
+      return {
+        mode: 'OAUTH2_LIVE',
+        oauthConfigured: true,
+        smtpConfigured: cfg.smtpConfigured,
+        sender: cfg.user
+      };
     }
+    if (cfg.smtpConfigured) {
+      return {
+        mode: 'SMTP_APP_PASSWORD',
+        oauthConfigured: false,
+        smtpConfigured: true,
+        sender: cfg.user
+      };
+    }
+    return {
+      mode: 'SIMULATED_DEV',
+      oauthConfigured: false,
+      smtpConfigured: false,
+      sender: null
+    };
   }
 
   /**
-   * Send dual-channel Gmail notification safely
+   * Obtain a fresh Google OAuth 2.0 access token using the configured refresh token
+   */
+  async getOAuthAccessToken(cfg) {
+    if (this._cachedAccessToken && Date.now() < this._accessTokenExpiry - 60_000) {
+      return this._cachedAccessToken;
+    }
+
+    const body = new URLSearchParams({
+      client_id: cfg.clientId,
+      client_secret: cfg.clientSecret,
+      refresh_token: cfg.refreshToken,
+      grant_type: 'refresh_token'
+    });
+
+    const res = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString(),
+      signal: AbortSignal.timeout(10000)
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.access_token) {
+      throw new Error(data.error_description || data.error || `OAuth2 token refresh failed (HTTP ${res.status})`);
+    }
+
+    this._cachedAccessToken = data.access_token;
+    this._accessTokenExpiry = Date.now() + (Number(data.expires_in) || 3500) * 1000;
+    return this._cachedAccessToken;
+  }
+
+  /**
+   * Send email using OAuth 2.0 first, then App Password SMTP, then safe SIMULATED_DEV
    */
   async sendEmail({ to, subject, html, text }) {
     if (!to) {
-      return { success: false, status: 'SKIPPED_NO_RECIPIENT', message: 'No email address provided' };
+      return { success: false, status: 'SKIPPED_NO_RECIPIENT', mode: 'SKIPPED', message: 'No email address provided' };
     }
 
+    const cfg = this.getConfig();
     const payload = {
-      from: `"Smart Student Tracker Academic Cell" <${this.user || 'notifications@smarttrack.edu'}>`,
+      from: `"Smart Student Tracker" <${cfg.user || 'notifications@smarttrack.edu'}>`,
       to,
       subject,
       text: text || subject,
       html: html || `<p>${text || subject}</p>`
     };
 
-    if (this.isConfigured && this.transporter) {
+    // 1. Live Gmail OAuth 2.0
+    if (cfg.oauthConfigured) {
       try {
-        const info = await this.transporter.sendMail(payload);
-        console.log(`✉️ [Gmail Live Delivered] Message sent to ${to}: ${info.messageId}`);
-        return { success: true, status: 'DELIVERED', messageId: info.messageId };
+        const accessToken = await this.getOAuthAccessToken(cfg);
+        const transporter = nodemailer.createTransport({
+          service: 'gmail',
+          auth: {
+            type: 'OAuth2',
+            user: cfg.user,
+            clientId: cfg.clientId,
+            clientSecret: cfg.clientSecret,
+            refreshToken: cfg.refreshToken,
+            accessToken
+          }
+        });
+        const info = await transporter.sendMail(payload);
+        console.log(`✉️ [Gmail OAuth2 Delivered] -> ${to} (${info.messageId})`);
+        return { success: true, status: 'DELIVERED', mode: 'OAUTH2_LIVE', messageId: info.messageId, recipient: to };
       } catch (error) {
-        console.warn(`⚠️ [Gmail SMTP Delivery Warning] Could not deliver live to ${to}: ${error.message}. Falling back to SIMULATED_DEV.`);
-        return { success: true, status: 'SIMULATED_DEV', warning: error.message };
+        this._cachedAccessToken = null;
+        this._accessTokenExpiry = 0;
+        console.warn(`⚠️ [Gmail OAuth2 Warning] ${to}: ${error.message}.`);
+        return { success: false, status: 'OAUTH2_ERROR', mode: 'OAUTH2_ERROR', error: error.message, recipient: to };
       }
-    } else {
-      console.log(`📨 [Gmail Simulated Mode] Notification queued for ${to}:`);
-      console.log(`   Subject: ${subject}`);
-      console.log(`   Status:  ✓ Dual-channel verified (Classroom Stream + Gmail Inbox)`);
-      return { success: true, status: 'SIMULATED_DEV', recipient: to };
     }
+
+    // 2. Live Gmail App Password SMTP fallback
+    if (cfg.smtpConfigured) {
+      try {
+        const transporter = nodemailer.createTransport({
+          service: 'gmail',
+          auth: { user: cfg.user, pass: cfg.pass }
+        });
+        const info = await transporter.sendMail(payload);
+        console.log(`✉️ [Gmail SMTP Delivered] -> ${to} (${info.messageId})`);
+        return { success: true, status: 'DELIVERED', mode: 'SMTP_APP_PASSWORD', messageId: info.messageId, recipient: to };
+      } catch (error) {
+        console.warn(`⚠️ [Gmail SMTP Warning] ${to}: ${error.message}.`);
+        return { success: false, status: 'SMTP_ERROR', mode: 'SMTP_ERROR', error: error.message, recipient: to };
+      }
+    }
+
+    // 3. Safe non-blocking simulated mode
+    console.log(`📨 [Gmail Simulated Mode] Notification queued for ${to}: ${subject}`);
+    return { success: true, status: 'SIMULATED_DEV', mode: 'SIMULATED_DEV', recipient: to };
+  }
+
+  // Template: 6-Digit OAuth 2.0 OTP Verification Email
+  async sendOtpEmail({ toEmail, otpCode, purpose = 'VERIFY', recipientName = 'User', expiresMinutes = 5 }) {
+    const purposeLabel =
+      purpose === 'LOGIN'
+        ? 'Sign-In Verification'
+        : purpose === 'SIGNUP'
+          ? 'Account Registration'
+          : 'Gmail Verification';
+
+    const subject = `🔐 ${otpCode} is your Smart Student Tracker OTP (${purposeLabel})`;
+    const text = `Hello ${recipientName},\n\nYour 6-digit OTP for ${purposeLabel} is: ${otpCode}\n\nThis code expires in ${expiresMinutes} minutes. Do not share it with anyone.`;
+
+    const html = `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 560px; margin: 0 auto; background: #050814; color: #E2E8F0; padding: 28px; border-radius: 18px; border: 1px solid #00F0FF;">
+        <div style="border-bottom: 1px solid #1A234A; padding-bottom: 14px; margin-bottom: 20px;">
+          <h2 style="margin: 0; color: #00F0FF; font-size: 20px;">Smart Student Tracker • OTP Verification</h2>
+          <p style="margin: 4px 0 0 0; color: #94A3B8; font-size: 12px;">Secured via Google Gmail OAuth 2.0</p>
+        </div>
+
+        <p style="font-size: 14px; color: #F8FAFC;">Hello <strong>${recipientName}</strong>,</p>
+        <p style="font-size: 13px; color: #CBD5E1; line-height: 1.6;">
+          Use the following one-time password (OTP) to complete your <strong>${purposeLabel}</strong>:
+        </p>
+
+        <div style="margin: 24px 0; text-align: center;">
+          <div style="display: inline-block; background: #0B1026; border: 2px solid #00FF9D; border-radius: 14px; padding: 16px 32px; letter-spacing: 10px; font-size: 32px; font-weight: 900; color: #00FF9D; font-family: 'Courier New', monospace;">
+            ${otpCode}
+          </div>
+        </div>
+
+        <p style="font-size: 12px; color: #94A3B8; line-height: 1.6;">
+          This code is valid for <strong>${expiresMinutes} minutes</strong> and can only be used once. If you did not request this code, you can safely ignore this email.
+        </p>
+
+        <div style="border-top: 1px solid #1A234A; padding-top: 14px; margin-top: 22px; font-size: 11px; color: #64748B; text-align: center;">
+          Smart Student Tracker • Dept. of Information Science &amp; Engineering
+        </div>
+      </div>
+    `.trim();
+
+    const result = await this.sendEmail({ to: toEmail, subject, html, text });
+    if (result.mode === 'SIMULATED_DEV') {
+      console.log(`🔑 [DEV OTP PREVIEW] ${toEmail} (${purpose}): ${otpCode} (expires in ${expiresMinutes}m)`);
+    }
+    return result;
   }
 
   // Template 1: Material Upload Reminder
@@ -76,7 +226,7 @@ class EmailService {
         </div>
 
         <div style="text-align: center; margin: 28px 0;">
-          <a href="http://localhost:5173/classroom" style="background: #00F0FF; color: #050814; font-weight: bold; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-size: 14px; display: inline-block;">
+          <a href="http://localhost:5000/classroom" style="background: #00F0FF; color: #050814; font-weight: bold; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-size: 14px; display: inline-block;">
             Open Classroom & Read Notes
           </a>
         </div>
@@ -140,7 +290,7 @@ class EmailService {
         </p>
 
         <div style="text-align: center; margin: 26px 0;">
-          <a href="http://localhost:5173/calculators" style="background: ${accentColor}; color: #050814; font-weight: bold; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-size: 14px; display: inline-block;">
+          <a href="http://localhost:5000/calculators" style="background: ${accentColor}; color: #050814; font-weight: bold; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-size: 14px; display: inline-block;">
             Launch Attendance Recovery Calculator
           </a>
         </div>

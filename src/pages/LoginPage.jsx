@@ -13,17 +13,46 @@ import {
   AlertCircle,
   Home,
   Mail,
-  UserPlus
+  UserPlus,
+  KeyRound
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { api } from '../services/api';
 import { NeonGridBackground } from '../components/common/NeonGridBackground';
 import { ThemeToggle } from '../components/common/ThemeToggle';
 
 export const LoginPage = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { login, loginWithGoogle, signup, isAuthenticated, authRole } = useApp();
+  const { login, loginWithGoogle, loginWithOtp, signup, isAuthenticated, authRole } = useApp();
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+
+  // Gmail OAuth 2.0 OTP State
+  const [useOtpLogin, setUseOtpLogin] = useState(false);
+  const [otpStatus, setOtpStatus] = useState({ mode: 'SIMULATED_DEV', oauthConfigured: false });
+  const [otpEmail, setOtpEmail] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpSending, setOtpSending] = useState(false);
+  const [otpCooldown, setOtpCooldown] = useState(0);
+  const [otpDevHint, setOtpDevHint] = useState('');
+  const [signupOtpSent, setSignupOtpSent] = useState(false);
+  const [signupOtpCode, setSignupOtpCode] = useState('');
+  const [signupGmailVerified, setSignupGmailVerified] = useState(false);
+
+  useEffect(() => {
+    api.getOtpStatus()
+      .then((res) => {
+        if (res?.data) setOtpStatus(res.data);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (otpCooldown <= 0) return;
+    const t = setTimeout(() => setOtpCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [otpCooldown]);
 
   const initialMode = searchParams.get('mode') === 'signup' ? 'signup' : 'login';
   const [authMode, setAuthMode] = useState(initialMode); // 'login' | 'signup'
@@ -146,6 +175,74 @@ export const LoginPage = () => {
       setTimeout(() => setIsShaking(false), 600);
     } finally {
       setIsGoogleLoading(false);
+    }
+  };
+
+  const handleSendOtp = async (targetEmail, purpose) => {
+    const cleanEmail = String(targetEmail || '').trim().toLowerCase();
+    if (!/^[^\s@]+@(gmail\.com|sdmit\.in)$/i.test(cleanEmail)) {
+      setErrorMessage('Enter a valid Gmail address (@gmail.com or @sdmit.in) to receive an OTP.');
+      return;
+    }
+    setErrorMessage('');
+    setSuccessMessage('');
+    setOtpDevHint('');
+    setOtpSending(true);
+    try {
+      const res = await api.sendOtp({ email: cleanEmail, purpose });
+      if (purpose === 'LOGIN') setOtpSent(true);
+      if (purpose === 'SIGNUP') {
+        setSignupOtpSent(true);
+        setSignupGmailVerified(false);
+      }
+      setOtpCooldown(res?.data?.cooldownSeconds || 30);
+      setSuccessMessage(res?.message || `OTP sent to ${cleanEmail}!`);
+      if (res?.data?.devOtpPreview) {
+        setOtpDevHint(`Dev preview OTP (OAuth 2.0 keys not set in .env yet): ${res.data.devOtpPreview}`);
+      }
+      if (res?.data?.mode) {
+        setOtpStatus((prev) => ({ ...prev, mode: res.data.mode, oauthConfigured: res.data.mode === 'OAUTH2_LIVE' }));
+      }
+    } catch (err) {
+      setIsShaking(true);
+      setErrorMessage(err?.message || 'Failed to send OTP.');
+      setTimeout(() => setIsShaking(false), 600);
+    } finally {
+      setOtpSending(false);
+    }
+  };
+
+  const handleVerifySignupOtp = async () => {
+    setErrorMessage('');
+    try {
+      await api.verifyOtp({ email: signupForm.email.trim().toLowerCase(), otp: signupOtpCode.trim(), purpose: 'SIGNUP' });
+      setSignupGmailVerified(true);
+      setSignupOtpSent(false);
+      setOtpDevHint('');
+      setSuccessMessage(`Gmail ${signupForm.email.trim().toLowerCase()} verified via OTP!`);
+    } catch (err) {
+      setErrorMessage(err?.message || 'Invalid OTP code.');
+    }
+  };
+
+  const handleOtpLoginSubmit = async (e) => {
+    e.preventDefault();
+    if (!otpSent) {
+      await handleSendOtp(otpEmail, 'LOGIN');
+      return;
+    }
+    setErrorMessage('');
+    setIsLoading(true);
+    try {
+      await loginWithOtp(otpEmail.trim().toLowerCase(), otpCode.trim());
+      setSuccessMessage('OTP verified! Signing you in...');
+      setTimeout(() => navigate('/dashboard'), 300);
+    } catch (err) {
+      setIsShaking(true);
+      setErrorMessage(err?.message || 'OTP verification failed.');
+      setTimeout(() => setIsShaking(false), 600);
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -515,17 +612,72 @@ export const LoginPage = () => {
                     />
                   </div>
                   <div>
-                    <label className="text-slate-300 font-semibold block mb-1">Gmail Address *</label>
-                    <input
-                      type="email"
-                      required
-                      value={signupForm.email}
-                      onChange={(e) => setSignupForm({ ...signupForm, email: e.target.value })}
-                      placeholder="yourname@gmail.com"
-                      className={`w-full px-3.5 py-2.5 rounded-xl bg-[#111836] border text-white placeholder-slate-500 focus:outline-none ${currentConfig.borderColor}`}
-                    />
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-slate-300 font-semibold">Gmail Address *</label>
+                      {signupGmailVerified && (
+                        <span className="text-[10px] font-bold text-[#00FF9D] flex items-center gap-1">
+                          <CheckCircle className="w-3 h-3" /> Verified
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="email"
+                        required
+                        value={signupForm.email}
+                        onChange={(e) => {
+                          setSignupForm({ ...signupForm, email: e.target.value });
+                          setSignupGmailVerified(false);
+                        }}
+                        placeholder="yourname@gmail.com"
+                        className={`flex-1 min-w-0 px-3 py-2.5 rounded-xl bg-[#111836] border text-white placeholder-slate-500 focus:outline-none ${currentConfig.borderColor}`}
+                      />
+                      <button
+                        type="button"
+                        disabled={otpSending || otpCooldown > 0}
+                        onClick={() => handleSendOtp(signupForm.email, 'SIGNUP')}
+                        className="px-2.5 py-2 rounded-xl bg-[#00FF9D]/15 hover:bg-[#00FF9D]/30 border border-[#00FF9D]/40 text-[#00FF9D] text-[10px] font-bold whitespace-nowrap disabled:opacity-50"
+                      >
+                        {otpCooldown > 0 ? `${otpCooldown}s` : signupOtpSent ? 'Resend' : 'Send OTP'}
+                      </button>
+                    </div>
                   </div>
                 </div>
+
+                {signupOtpSent && !signupGmailVerified && (
+                  <div className="p-3 rounded-xl bg-[#111836] border border-[#00FF9D]/40 space-y-2 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[#00FF9D] font-semibold flex items-center gap-1.5">
+                        <KeyRound className="w-3.5 h-3.5" /> Enter 6-Digit Gmail OTP
+                      </span>
+                      <span className="text-[10px] font-mono text-slate-400">
+                        {otpStatus.mode === 'OAUTH2_LIVE' ? 'OAuth 2.0 Live' : otpStatus.mode}
+                      </span>
+                    </div>
+                    {otpDevHint && (
+                      <div className="text-[10px] font-mono text-[#FFB800] bg-[#FFB800]/10 border border-[#FFB800]/30 px-2 py-1 rounded">
+                        {otpDevHint}
+                      </div>
+                    )}
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        maxLength={6}
+                        value={signupOtpCode}
+                        onChange={(e) => setSignupOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        placeholder="000000"
+                        className="flex-1 px-3 py-2 rounded-xl bg-[#050814] border border-[#1A234A] text-white font-mono tracking-[0.35em] text-center focus:outline-none focus:border-[#00FF9D]"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleVerifySignupOtp}
+                        className="px-4 py-2 rounded-xl bg-[#00FF9D] text-[#050814] font-bold hover:bg-[#31ffb0]"
+                      >
+                        Verify OTP
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <div>
@@ -731,7 +883,93 @@ export const LoginPage = () => {
               </div>
             )}
 
-            {/* Form */}
+            {/* Password vs Gmail OAuth 2.0 OTP Sign-In Toggle */}
+            <div className="mb-4 flex items-center justify-between gap-2 text-[11px]">
+              <button
+                type="button"
+                onClick={() => {
+                  setUseOtpLogin((v) => !v);
+                  setOtpSent(false);
+                  setOtpCode('');
+                  setOtpDevHint('');
+                  setErrorMessage('');
+                  setSuccessMessage('');
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold border transition-all ${
+                  useOtpLogin
+                    ? 'bg-[#00FF9D]/15 text-[#00FF9D] border-[#00FF9D]/40'
+                    : 'bg-[#111836] text-slate-300 border-[#1A234A] hover:border-[#00FF9D]/40 hover:text-[#00FF9D]'
+                }`}
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                <span>{useOtpLogin ? 'Use Password Instead' : 'Sign In with Gmail OTP'}</span>
+              </button>
+              <span className="text-[10px] font-mono text-slate-400">
+                OAuth 2.0: <strong className={otpStatus.oauthConfigured ? 'text-[#00FF9D]' : 'text-[#FFB800]'}>
+                  {otpStatus.oauthConfigured ? 'LIVE' : 'DEV MODE'}
+                </strong>
+              </span>
+            </div>
+
+            {useOtpLogin ? (
+              <form onSubmit={handleOtpLoginSubmit} className={`space-y-4 ${isShaking ? 'animate-shake' : ''}`}>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-300 block">Registered Gmail Address</label>
+                  <div className="flex gap-2">
+                    <input
+                      type="email"
+                      required
+                      value={otpEmail}
+                      onChange={(e) => {
+                        setOtpEmail(e.target.value);
+                        setOtpSent(false);
+                      }}
+                      placeholder="yourname@gmail.com or 24c01@sdmit.in"
+                      className={`flex-1 px-4 py-3 rounded-xl bg-[#111836] border text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none ${currentConfig.borderColor}`}
+                    />
+                    <button
+                      type="button"
+                      disabled={otpSending || otpCooldown > 0}
+                      onClick={() => handleSendOtp(otpEmail, 'LOGIN')}
+                      className="px-4 py-2 rounded-xl text-xs font-bold bg-[#00FF9D]/15 hover:bg-[#00FF9D]/30 border border-[#00FF9D]/40 text-[#00FF9D] whitespace-nowrap disabled:opacity-50"
+                    >
+                      {otpSending ? 'Sending...' : otpCooldown > 0 ? `Resend (${otpCooldown}s)` : otpSent ? 'Resend OTP' : 'Send OTP'}
+                    </button>
+                  </div>
+                </div>
+
+                {otpDevHint && (
+                  <div className="p-2.5 rounded-xl bg-[#FFB800]/10 border border-[#FFB800]/30 text-[#FFB800] text-[11px] font-mono">
+                    {otpDevHint}
+                  </div>
+                )}
+
+                {otpSent && (
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-slate-300 block">Enter 6-Digit OTP Code</label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={6}
+                      value={otpCode}
+                      onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="000000"
+                      className="w-full px-4 py-3 rounded-xl bg-[#111836] border border-[#00FF9D]/50 text-lg font-mono tracking-[0.5em] text-center text-[#00FF9D] placeholder-slate-600 focus:outline-none focus:border-[#00FF9D]"
+                    />
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={isLoading || otpSending}
+                  className="w-full py-3 px-6 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 bg-[#00FF9D] hover:bg-[#31ffb0] text-[#050814] shadow-neon-emerald transition-all disabled:opacity-50"
+                >
+                  <KeyRound className="w-4 h-4" />
+                  <span>{isLoading ? 'Verifying...' : otpSent ? 'Verify OTP & Sign In' : 'Send 6-Digit OTP'}</span>
+                </button>
+              </form>
+            ) : (
+            /* Form */
             <form
               onSubmit={handleSubmit}
               className={`space-y-4 ${isShaking ? 'animate-shake' : ''}`}
@@ -826,6 +1064,7 @@ export const LoginPage = () => {
                 )}
               </button>
             </form>
+            )}
 
             <div className="mt-4 text-center text-xs text-slate-400">
               New here?{' '}

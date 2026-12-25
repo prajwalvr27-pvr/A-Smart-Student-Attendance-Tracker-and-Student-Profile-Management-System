@@ -57,6 +57,9 @@ export const api = {
   // Auth & Profile & Admin DB Governance
   login: (credentials) => request('/auth/login', { method: 'POST', body: JSON.stringify(credentials) }),
   googleLogin: (payload) => request('/auth/google', { method: 'POST', body: JSON.stringify(payload) }),
+  getOtpStatus: () => request('/auth/otp/status'),
+  sendOtp: (payload) => request('/auth/otp/send', { method: 'POST', body: JSON.stringify(payload) }),
+  verifyOtp: (payload) => request('/auth/otp/verify', { method: 'POST', body: JSON.stringify(payload) }),
   signup: (payload) => request('/auth/signup', { method: 'POST', body: JSON.stringify(payload) }),
   getMe: () => request('/auth/me'),
   getStudentDashboard: (studentId) => request(studentId ? `/auth/student-dashboard?usn=${encodeURIComponent(studentId)}` : '/auth/student-dashboard'),

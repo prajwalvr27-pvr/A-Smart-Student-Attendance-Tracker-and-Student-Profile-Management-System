@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import { PrismaClient } from '@prisma/client';
 import { asyncHandler } from '../middleware/errorMiddleware.js';
 import { emailService } from '../services/emailService.js';
+import { createAndSendOtp, verifyOtp as verifyOtpCode, isValidGmail } from '../services/otpService.js';
 
 const prisma = new PrismaClient();
 const JWT_SECRET = process.env.JWT_SECRET || 'smart-student-tracker-super-secret-jwt-key-2026';
@@ -326,6 +327,149 @@ export const login = asyncHandler(async (req, res) => {
       gmailAlertsEnabled: user.gmailAlertsEnabled,
       studentDossier,
       token
+    }
+  });
+});
+
+// @desc    Get Gmail OAuth 2.0 OTP transport status
+// @route   GET /api/auth/otp/status
+// @access  Public
+export const getOtpStatus = asyncHandler(async (req, res) => {
+  res.status(200).json({
+    success: true,
+    data: emailService.getTransportStatus()
+  });
+});
+
+// @desc    Send 6-digit OTP to a Gmail address via OAuth 2.0
+// @route   POST /api/auth/otp/send
+// @access  Public
+export const sendOtp = asyncHandler(async (req, res) => {
+  const { email, purpose = 'VERIFY' } = req.body;
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanPurpose = String(purpose || 'VERIFY').trim().toUpperCase();
+
+  if (!isValidGmail(cleanEmail)) {
+    res.status(400);
+    throw new Error('Please enter a valid Gmail address (@gmail.com or @sdmit.in).');
+  }
+
+  let recipientName = 'User';
+  const existingUser = await prisma.user.findUnique({ where: { email: cleanEmail } });
+
+  if (cleanPurpose === 'LOGIN') {
+    if (!existingUser) {
+      res.status(404);
+      throw new Error(`No account found for "${cleanEmail}". Please Sign Up first.`);
+    }
+    recipientName = existingUser.name;
+  } else if (cleanPurpose === 'SIGNUP') {
+    if (existingUser) {
+      res.status(400);
+      throw new Error(`An account with "${cleanEmail}" already exists. Please Sign In instead.`);
+    }
+  } else if (existingUser) {
+    recipientName = existingUser.name;
+  }
+
+  try {
+    const result = await createAndSendOtp({
+      email: cleanEmail,
+      purpose: cleanPurpose,
+      recipientName
+    });
+
+    res.status(200).json({
+      success: true,
+      message: result.mode === 'OAUTH2_LIVE'
+        ? `6-digit OTP sent to ${cleanEmail} via Gmail OAuth 2.0!`
+        : result.mode === 'SMTP_APP_PASSWORD'
+          ? `6-digit OTP sent to ${cleanEmail} via Gmail SMTP!`
+          : `Dev mode: OTP generated for ${cleanEmail} (check server console or configure Gmail OAuth 2.0 in .env for live inbox delivery).`,
+      data: result
+    });
+  } catch (err) {
+    res.status(err.statusCode || 500);
+    throw err;
+  }
+});
+
+// @desc    Verify 6-digit Gmail OTP (and sign in immediately when purpose === 'LOGIN')
+// @route   POST /api/auth/otp/verify
+// @access  Public
+export const verifyOtpHandler = asyncHandler(async (req, res) => {
+  const { email, otp, purpose = 'VERIFY' } = req.body;
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanPurpose = String(purpose || 'VERIFY').trim().toUpperCase();
+
+  if (!isValidGmail(cleanEmail)) {
+    res.status(400);
+    throw new Error('Please enter a valid Gmail address (@gmail.com or @sdmit.in).');
+  }
+
+  const check = verifyOtpCode({ email: cleanEmail, otp, consume: true });
+  if (!check.valid) {
+    res.status(400);
+    throw new Error(check.reason);
+  }
+
+  if (cleanPurpose === 'LOGIN') {
+    const user = await prisma.user.findUnique({ where: { email: cleanEmail } });
+    if (!user) {
+      res.status(404);
+      throw new Error('Account not found for this Gmail.');
+    }
+
+    const token = generateToken(user.id);
+    const studentDossier = user.role === 'STUDENT' ? await buildStudentDossier(user.id) : null;
+    let allClassrooms = [];
+    if (user.role === 'TEACHER') {
+      allClassrooms = await prisma.subjectClassroom.findMany({
+        orderBy: { code: 'asc' },
+        select: { id: true, code: true, name: true }
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      verified: true,
+      message: `OTP verified! Welcome back, ${user.name}.`,
+      data: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        identifier: user.identifier,
+        role: user.role.toLowerCase(),
+        department: user.department,
+        semester: user.semester,
+        section: user.section,
+        phone: user.phone || '',
+        connectedSubjectCode: user.role === 'TEACHER' ? (allClassrooms[0]?.code || 'BCS501') : null,
+        connectedClassroomId: user.role === 'TEACHER' ? (allClassrooms[0]?.id || null) : null,
+        taughtClassrooms: user.role === 'TEACHER' ? allClassrooms : undefined,
+        skills: user.skills ? user.skills.split(',').map((s) => s.trim()).filter(Boolean) : [],
+        achievements: user.achievements ? user.achievements.split(',').map((s) => s.trim()).filter(Boolean) : [],
+        gmailAlertsEnabled: user.gmailAlertsEnabled,
+        studentDossier,
+        token
+      }
+    });
+  }
+
+  const verificationToken = jwt.sign(
+    { email: cleanEmail, purpose: cleanPurpose, otpVerified: true },
+    JWT_SECRET,
+    { expiresIn: '15m' }
+  );
+
+  res.status(200).json({
+    success: true,
+    verified: true,
+    message: `Gmail ${cleanEmail} verified successfully via OTP!`,
+    data: {
+      email: cleanEmail,
+      verified: true,
+      verificationToken
     }
   });
 });

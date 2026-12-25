@@ -494,6 +494,11 @@ export const AppProvider = ({ children }) => {
     }
   };
 
+  const loginWithOtp = async (email, otp) => {
+    const res = await api.verifyOtp({ email, otp, purpose: 'LOGIN' });
+    return applyAuthenticatedUser(res.data);
+  };
+
   const logout = () => {
     if (firebaseAuth) {
       firebaseSignOut(firebaseAuth).catch(() => {});
@@ -1234,6 +1239,7 @@ export const AppProvider = ({ children }) => {
         switchRole,
         login,
         loginWithGoogle,
+        loginWithOtp,
         signup,
         logout,
         students,

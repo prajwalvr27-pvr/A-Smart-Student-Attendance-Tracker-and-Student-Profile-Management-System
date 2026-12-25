@@ -15,6 +15,7 @@ import aiRoutes from './routes/aiRoutes.js';
 
 import { notFoundHandler, errorHandler } from './middleware/errorMiddleware.js';
 import { initCronJobs } from './services/cronService.js';
+import { emailService } from './services/emailService.js';
 
 dotenv.config();
 
@@ -58,7 +59,7 @@ app.get('/api/health', (req, res) => {
     version: '2.6.0',
     timestamp: new Date().toISOString(),
     database: 'SQLite (Prisma)',
-    emailDelivery: process.env.GMAIL_USER ? 'LIVE_GMAIL_ACTIVE' : 'SIMULATED_DEV_READY',
+    emailDelivery: emailService.getTransportStatus().mode,
     aiEngine: process.env.GEMINI_API_KEY ? 'GEMINI_HELIUM_LIVE' : 'LOCAL_INTELLIGENCE_ONLINE'
   });
 });

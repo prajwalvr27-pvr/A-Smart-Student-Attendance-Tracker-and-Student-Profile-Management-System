@@ -2,6 +2,9 @@ import express from 'express';
 import {
   login,
   googleLogin,
+  getOtpStatus,
+  sendOtp,
+  verifyOtpHandler,
   signup,
   getMe,
   getStudentDashboard,
@@ -27,6 +30,9 @@ const router = express.Router();
 
 router.post('/login', login);
 router.post('/google', googleLogin);
+router.get('/otp/status', getOtpStatus);
+router.post('/otp/send', sendOtp);
+router.post('/otp/verify', verifyOtpHandler);
 router.post('/signup', signup);
 router.post('/register', signup);
 router.get('/me', protect, getMe);
