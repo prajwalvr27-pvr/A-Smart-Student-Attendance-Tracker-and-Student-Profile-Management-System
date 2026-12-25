@@ -1,0 +1,2 @@
+# A-Smart-Student-Attendance-Tracker-and-Student-Profile-Management-System
+A Smart Student Attendance Tracker and Management System for managing student records and attendance. Features Google Classroom-like functionality to create classrooms, share study materials, post assignments, and manage submissions. Enables faculty and students to monitor attendance and academic activities through one user-friendly platform.
